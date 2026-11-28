@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { safeExerciseVideoUrl } from '@/lib/exercise-video'
 
 type ExerciseOption = {
   id: string
   name: string
   category: string | null
+  videoUrl: string | null
 }
 
 type WorkoutSet = {
@@ -21,6 +23,7 @@ type WorkoutSet = {
 type WorkoutExercise = {
   id: string
   name: string
+  videoUrl: string
   sets: WorkoutSet[]
 }
 
@@ -34,6 +37,7 @@ type SavedWorkoutSet = {
 
 type SavedWorkoutExercise = {
   name: string
+  videoUrl?: string | null
   sets: SavedWorkoutSet[]
 }
 
@@ -71,6 +75,7 @@ function makeExercise(): WorkoutExercise {
   return {
     id: crypto.randomUUID(),
     name: '',
+    videoUrl: '',
     sets: [makeSet(1)],
   }
 }
@@ -81,6 +86,7 @@ function normalizeExerciseRows(rows: any[] | null | undefined): ExerciseOption[]
       id: String(row.id),
       name: row.name || row.exercise_name || row.title || 'Unnamed Exercise',
       category: row.category || row.type || null,
+      videoUrl: safeExerciseVideoUrl(row.video_url),
     }))
     .filter((row) => row.name && row.name !== 'Unnamed Exercise')
 }
@@ -239,7 +245,7 @@ export default function AssignWorkoutPage() {
   function updateExerciseName(exerciseId: string, value: string) {
     setExercises((prev) =>
       prev.map((exercise) =>
-        exercise.id === exerciseId ? { ...exercise, name: value } : exercise
+        exercise.id === exerciseId ? { ...exercise, name: value, videoUrl: exercise.name === value ? exercise.videoUrl : (exerciseOptions.find(option => option.name === value)?.videoUrl || '') } : exercise
       )
     )
   }
@@ -306,6 +312,7 @@ export default function AssignWorkoutPage() {
       workout.workout_data?.exercises?.map((exercise, exerciseIndex) => ({
         id: `exercise-${exerciseIndex}-${crypto.randomUUID()}`,
         name: exercise.name,
+        videoUrl: exercise.videoUrl ?? exerciseOptions.find(option => option.name === exercise.name)?.videoUrl ?? '',
         sets:
           exercise.sets?.map((set, setIndex) => ({
             id: `set-${setIndex}-${crypto.randomUUID()}`,
@@ -335,9 +342,11 @@ export default function AssignWorkoutPage() {
       return
     }
 
+    if (exercises.some(ex => ex.videoUrl.trim() && !safeExerciseVideoUrl(ex.videoUrl))) { setMessage('Error: Exercise video links must be valid HTTPS URLs.'); return }
     const cleanedExercises = exercises
       .map((exercise) => ({
         name: exercise.name.trim(),
+        videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
         sets: exercise.sets
           .filter((set) => set.targetReps.trim() !== '')
           .map((set, idx) => ({
@@ -535,6 +544,8 @@ export default function AssignWorkoutPage() {
                   </button>
                 </div>
 
+                <label style={labelStyle}>Exercise demonstration video (optional)<input type="url" value={exercise.videoUrl} placeholder="https://www.youtube.com/watch?v=…" onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,videoUrl:e.target.value}:ex))} style={{...inputStyle,marginTop:4}}/></label>
+                {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{...assignLinkStyle,padding:'6px 10px',marginBottom:10}}>Preview video ↗</a>}
                 <div style={{ display: 'grid', gap: 10 }}>
                   {exercise.sets.map((set) => (
                     <div
@@ -672,6 +683,7 @@ export default function AssignWorkoutPage() {
                   {workout.workout_data?.exercises?.map((exercise, index) => (
                     <div key={index} style={exercisePreviewStyle}>
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>
+                      {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{color:'#10233f',fontSize:13}}>Watch demonstration ↗</a>}
                       <div style={{ color: '#536278' }}>
                         {exercise.sets
                           .map((set) => {

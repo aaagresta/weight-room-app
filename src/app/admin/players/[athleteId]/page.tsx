@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { supabase } from '../../../../lib/supabase'
@@ -11,6 +11,9 @@ type Athlete = {
   last_name: string
   team_level: string | null
   profile_image_path: string | null
+  grad_year: number | null
+  positions: string[] | null
+  tags: string[] | null
   height: string | null
   weight: number | null
   forty_yard_dash: number | null
@@ -48,10 +51,6 @@ type PlayerWorkoutLog = {
   created_at?: string
 }
 
-type GroupedWorkout = {
-  workout_date: string
-  logs: PlayerWorkoutLog[]
-}
 
 type MaxSubmission = {
   id: string
@@ -97,6 +96,9 @@ export default function Page() {
   const [workoutLogs, setWorkoutLogs] = useState<PlayerWorkoutLog[]>([])
   const [submissions, setSubmissions] = useState<MaxSubmission[]>([])
   const [profileImageUrl, setProfileImageUrl] = useState<string | null>(null)
+  const [tab,setTab]=useState<'overview'|'performance'|'history'>('overview')
+  const [lift,setLift]=useState('Bench Press')
+  const [warnings,setWarnings]=useState<string[]>([])
 
   useEffect(() => {
     loadPlayerDetail()
@@ -105,6 +107,9 @@ export default function Page() {
   async function loadPlayerDetail() {
     setLoading(true)
     setMessage('')
+    setAthlete(null)
+    setProfileImageUrl(null)
+    setWarnings([])
 
     if (!athleteId || athleteId === 'players') {
       setMessage(`Missing athlete id in route. Path: ${pathname}`)
@@ -141,7 +146,7 @@ export default function Page() {
     const { data: athleteData, error: athleteError } = await supabase
       .from('athletes')
       .select(
-        'id, first_name, last_name, team_level, profile_image_path, height, weight, forty_yard_dash, pro_shuttle'
+        'id, first_name, last_name, team_level, profile_image_path, grad_year, positions, tags, height, weight, forty_yard_dash, pro_shuttle'
       )
       .eq('id', athleteId)
       .maybeSingle()
@@ -188,30 +193,7 @@ export default function Page() {
           .order('created_at', { ascending: false }),
       ])
 
-    if (maxesResult.error) {
-      setMessage(`Could not load maxes: ${maxesResult.error.message}`)
-      setLoading(false)
-      return
-    }
-
-    if (attendanceResult.error) {
-      setMessage(`Could not load attendance: ${attendanceResult.error.message}`)
-      setLoading(false)
-      return
-    }
-
-    if (workoutLogsResult.error) {
-      setMessage(`Could not load workout logs: ${workoutLogsResult.error.message}`)
-      setLoading(false)
-      return
-    }
-
-    if (submissionsResult.error) {
-      setMessage(`Could not load max submissions: ${submissionsResult.error.message}`)
-      setLoading(false)
-      return
-    }
-
+    setWarnings([['maxes',maxesResult.error],['attendance',attendanceResult.error],['workout logs',workoutLogsResult.error],['submissions',submissionsResult.error]].filter(([,err])=>!!err).map(([name])=>String(name)))
     setMaxes((maxesResult.data as PlayerLiftMax[]) || [])
     setAttendanceLogs((attendanceResult.data as AttendanceLog[]) || [])
     setWorkoutLogs((workoutLogsResult.data as PlayerWorkoutLog[]) || [])
@@ -299,407 +281,27 @@ export default function Page() {
     return winner
   }, [workoutLogs])
 
-  if (loading) {
-    return (
-      <div style={pageStyle}>
-        <h1>Player Detail</h1>
-        <p>Loading...</p>
-      </div>
-    )
-  }
-
-  return (
-    <div style={pageStyle}>
-      <div style={heroStyle}>
-        <div style={heroHeaderStyle}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <div style={photoWrapStyle}>
-              {profileImageUrl ? (
-                <Image
-                  src={profileImageUrl}
-                  alt="Player profile photo"
-                  width={96}
-                  height={96}
-                  style={{ borderRadius: 999, objectFit: 'cover' }}
-                  unoptimized
-                />
-              ) : (
-                <div style={photoFallbackStyle}>
-                  {athlete?.first_name?.[0] || 'P'}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <h1 style={{ margin: '0 0 8px 0', fontSize: 34 }}>Player Detail</h1>
-              {athlete && (
-                <div style={{ color: '#cbd5e1', fontSize: 16 }}>
-                  <p style={{ margin: 0 }}>
-                    {athlete.first_name} {athlete.last_name}
-                    {athlete.team_level ? ` • ${athlete.team_level}` : ''}
-                  </p>
-
-                  <p style={{ margin: '6px 0 0 0', color: '#94a3b8', fontSize: 14 }}>
-                    Height: {athlete.height || '—'} &nbsp; | &nbsp;
-                    Weight: {athlete.weight ?? '—'} lbs &nbsp; | &nbsp;
-                    40: {formatTime(athlete.forty_yard_dash)} &nbsp; | &nbsp;
-                    Shuttle: {formatTime(athlete.pro_shuttle)}
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <a href="/admin" style={navLinkStyle}>
-              Admin Home
-            </a>
-            <a href="/admin/players" style={navLinkStyle}>
-              Players
-            </a>
-            <a href="/admin/leaderboard" style={navLinkStyle}>
-              Leaderboard
-            </a>
-            <a href="/admin/attendance-report" style={navLinkStyle}>
-              Attendance Report
-            </a>
-          </div>
-        </div>
-
-        <div style={heroSubStyle}>
-          View current maxes, attendance, workout history, and submissions for this player.
-        </div>
-      </div>
-
-      {message && <div style={messageStyle}>{message}</div>}
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
-        <StatCard label="Workout Days Logged" value={String(uniqueWorkoutDays)} />
-        <StatCard label="Total Logged Sets" value={String(workoutLogs.length)} />
-        <StatCard label="Attendance Rate" value={`${attendanceStats.rate}%`} />
-        <StatCard label="Current Maxes" value={String(maxes.length)} />
-        <StatCard label="Total Weight Lifted" value={String(totalWeightLifted)} />
-        <StatCard label="Most Logged Lift" value={favoriteLift} />
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Athletic Profile</h2>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: 12,
-          }}
-        >
-          <MiniStat label="Height" value={athlete?.height || '—'} />
-          <MiniStat
-            label="Weight"
-            value={athlete?.weight !== null && athlete?.weight !== undefined ? `${athlete.weight}` : '—'}
-          />
-          <MiniStat label="40 Yard Dash" value={formatTime(athlete?.forty_yard_dash)} />
-          <MiniStat label="Pro Shuttle" value={formatTime(athlete?.pro_shuttle)} />
-        </div>
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Current Maxes</h2>
-        {maxes.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>No maxes saved yet.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {maxes.map((max) => (
-              <div key={max.id} style={rowCardStyle}>
-                <div>
-                  <div style={smallLabelStyle}>Lift</div>
-                  <div style={{ fontWeight: 700 }}>{max.lift_name}</div>
-                </div>
-                <div>
-                  <div style={smallLabelStyle}>Max</div>
-                  <div>{max.max_weight}</div>
-                </div>
-                <div>
-                  <div style={smallLabelStyle}>Estimated 1RM</div>
-                  <div>{max.estimated_one_rm ?? '—'}</div>
-                </div>
-                <div>
-                  <div style={smallLabelStyle}>Tested On</div>
-                  <div>{max.tested_on || '—'}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Attendance Summary</h2>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
-          <MiniStat label="Present" value={String(attendanceStats.present)} />
-          <MiniStat label="Late" value={String(attendanceStats.late)} />
-          <MiniStat label="Absent" value={String(attendanceStats.absent)} />
-          <MiniStat label="Total Records" value={String(attendanceStats.total)} />
-        </div>
-
-        {attendanceLogs.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>No attendance records yet.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {attendanceLogs.slice(0, 20).map((log) => (
-              <div key={log.id} style={entryRowStyle}>
-                <div>{log.attendance_date}</div>
-                <div style={{ fontWeight: 700 }}>{log.status}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Recent Lift Entries</h2>
-
-        {recentLogs.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>No lift logs yet.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {recentLogs.map((log) => (
-              <div key={log.id} style={entryRowStyle}>
-                <div>
-                  <strong>{log.workout_date}</strong> — {log.exercise} Set {log.set_number}
-                </div>
-                <div>
-                  {log.weight ?? '—'} lbs × {log.reps_completed ?? '—'} reps
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Max Submissions</h2>
-        {submissions.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>No submissions yet.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {submissions.map((submission) => (
-              <div key={submission.id} style={entryRowStyle}>
-                <div>
-                  <strong>{submission.lift_name}</strong> — {submission.submitted_weight} lbs
-                </div>
-                <div style={{ textTransform: 'capitalize' }}>{submission.status}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Workout History</h2>
-
-        {groupedWorkouts.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>No workout history yet.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {groupedWorkouts.map((group: GroupedWorkout) => (
-              <div key={group.workout_date} style={historyCardStyle}>
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{group.workout_date}</div>
-                  <div style={{ color: '#a1a1aa' }}>{group.logs.length} logged sets</div>
-                </div>
-
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {group.logs.map((log) => (
-                    <div key={log.id} style={entryRowStyle}>
-                      <div>
-                        {log.exercise} — Set {log.set_number}
-                      </div>
-                      <div>
-                        {log.weight ?? '—'} lbs × {log.reps_completed ?? '—'} reps
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={statCardStyle}>
-      <div style={statLabelStyle}>{label}</div>
-      <div style={statValueStyle}>{value}</div>
-    </div>
-  )
-}
-
-function MiniStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={miniStatStyle}>
-      <div style={smallLabelStyle}>{label}</div>
-      <div style={{ fontWeight: 700, fontSize: 20 }}>{value}</div>
-    </div>
-  )
-}
-
-const pageStyle: React.CSSProperties = {
-  padding: 24,
-  background:
-    'linear-gradient(180deg, #020617 0%, #000000 220px, #000000 100%)',
-  minHeight: '100vh',
-  color: '#ffffff',
-}
-
-const heroStyle: React.CSSProperties = {
-  border: '1px solid #334155',
-  borderRadius: 20,
-  padding: 24,
-  marginBottom: 20,
-  background:
-    'linear-gradient(135deg, rgba(30,41,59,1) 0%, rgba(15,23,42,1) 45%, rgba(23,37,84,1) 100%)',
-  boxShadow: '0 18px 40px rgba(0,0,0,0.35)',
-}
-
-const heroHeaderStyle: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  gap: 16,
-  flexWrap: 'wrap',
-  marginBottom: 12,
-}
-
-const heroSubStyle: React.CSSProperties = {
-  color: '#94a3b8',
-  fontSize: 15,
-}
-
-const photoWrapStyle: React.CSSProperties = {
-  width: 96,
-  height: 96,
-  borderRadius: 999,
-  backgroundColor: 'rgba(15,23,42,0.9)',
-  border: '1px solid #475569',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  overflow: 'hidden',
-}
-
-const photoFallbackStyle: React.CSSProperties = {
-  width: '100%',
-  height: '100%',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  fontSize: 36,
-  fontWeight: 800,
-  color: '#ffffff',
-  backgroundColor: '#1e293b',
-}
-
-const messageStyle: React.CSSProperties = {
-  marginBottom: 16,
-  padding: 12,
-  borderRadius: 10,
-  backgroundColor: '#18181b',
-  border: '1px solid #3f3f46',
-  color: '#f87171',
-}
-
-const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
-  borderRadius: 16,
-  padding: 18,
-  marginBottom: 20,
-  backgroundColor: '#18181b',
-}
-
-const statCardStyle: React.CSSProperties = {
-  border: '1px solid #334155',
-  borderRadius: 16,
-  padding: 18,
-  backgroundColor: '#111827',
-}
-
-const statLabelStyle: React.CSSProperties = {
-  color: '#94a3b8',
-  fontSize: 14,
-  marginBottom: 8,
-}
-
-const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
-  fontSize: 24,
-  fontWeight: 800,
-}
-
-const miniStatStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 12,
-  backgroundColor: '#27272a',
-}
-
-const rowCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#27272a',
-  display: 'grid',
-  gridTemplateColumns: '1.2fr 0.8fr 1fr 0.8fr',
-  gap: 12,
-  alignItems: 'center',
-}
-
-const historyCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#27272a',
-}
-
-const entryRowStyle: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  gap: 12,
-  flexWrap: 'wrap',
-  border: '1px solid #3f3f46',
-  borderRadius: 10,
-  padding: 10,
-  backgroundColor: '#18181b',
-}
-
-const smallLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
-  fontSize: 12,
-  marginBottom: 4,
-}
-
-const navLinkStyle: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 12,
-  border: '1px solid #475569',
-  backgroundColor: 'rgba(15,23,42,0.85)',
-  color: '#ffffff',
-  textDecoration: 'none',
+  const trend=useMemo(()=>{const days=new Map<string,number>();for(const log of workoutLogs){if(log.exercise.toLowerCase()===lift.toLowerCase()&&log.weight!=null&&log.weight>0&&(log.reps_completed??0)>0)days.set(log.workout_date,Math.max(days.get(log.workout_date)||0,log.weight))}return Array.from(days.entries()).sort(([a],[b])=>a.localeCompare(b)).slice(-12)},[workoutLogs,lift])
+  const peak=Math.max(1,...trend.map(([,w])=>w))
+  if(loading)return <p role="status">Loading athlete profile…</p>
+  if(!athlete)return <section><p role="alert">{message||'Athlete not found.'}</p><a href="/admin/players">Back to roster</a></section>
+  return <main className="ap">
+    <header className="ap-hero"><div className="ap-person"><div className="ap-avatar">{profileImageUrl?<Image src={profileImageUrl} alt="Athlete profile photo" width={72} height={72} unoptimized style={{objectFit:'cover',borderRadius:'50%'}}/>:athlete.first_name?.[0]||'P'}</div><div><small>VALLEY CHRISTIAN • ATHLETE DEVELOPMENT</small><h1>{athlete.first_name} {athlete.last_name}</h1><p>{[athlete.team_level,athlete.grad_year?'Class of '+athlete.grad_year:null,athlete.positions?.join(' / ')].filter(Boolean).join(' · ')}</p></div></div><div className="ap-actions"><a href="/admin/players">← Roster</a><a href="/admin/maxes">Manage maxes</a><a href="/admin/attendance-report">Attendance report</a><a href="/admin/leaderboard">Leaderboard</a></div></header>
+    {message&&<p role="status">{message}</p>}{!!warnings.length&&<p className="ap-warning" role="alert">Some data could not load: {warnings.join(', ')}. Stats may be incomplete.</p>}
+    <div className="ap-stats">{[['Training days',uniqueWorkoutDays],['Logged sets',workoutLogs.length],['Attendance',attendanceStats.total?attendanceStats.rate+'%':'—'],['Volume (lbs)',totalWeightLifted.toLocaleString()]].map(([label,v])=><div key={label}><small>{label}</small><strong>{v}</strong></div>)}</div>
+    <nav className="ap-tabs" aria-label="Athlete sections">{(['overview','performance','history'] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t==='overview'?'Overview':t==='performance'?'Performance':'Training history'}</button>)}</nav>
+    {tab==='overview'&&<div className="ap-grid">
+      <section className="ap-panel"><h2>Athletic profile</h2><div className="ap-metrics">{[['Height',athlete.height||'—'],['Weight',athlete.weight!=null?athlete.weight+' lbs':'—'],['40-yard dash',athlete.forty_yard_dash!=null?formatTime(athlete.forty_yard_dash)+' sec':'—'],['Pro shuttle',athlete.pro_shuttle!=null?formatTime(athlete.pro_shuttle)+' sec':'—']].map(([l,v])=><div key={l}><small>{l}</small><strong>{v}</strong></div>)}</div><p>Tags: {athlete.tags?.join(', ')||'None'}</p><a href="/admin/players">Edit athlete from roster →</a></section>
+      <section className="ap-panel"><h2>Current maxes</h2>{!maxes.length?<p>No maxes saved yet.</p>:<div className="ap-metrics">{maxes.map(m=><div key={m.id}><small>{m.lift_name}</small><strong>{m.max_weight} lbs</strong><small>{m.tested_on||'No test date'}</small></div>)}</div>}<button onClick={()=>setTab('performance')}>View performance →</button></section>
+      <section className="ap-panel"><h2>Recent lift entries</h2>{!recentLogs.length?<p>No sets logged yet.</p>:recentLogs.slice(0,8).map(log=><div key={log.id} className="ap-row"><div><strong>{log.exercise}</strong><small>{log.workout_date} · Set {log.set_number}</small></div><span>{log.weight??'—'} lbs × {log.reps_completed??'—'}</span></div>)}<p>Most logged exercise: <strong>{favoriteLift}</strong></p></section>
+      <section className="ap-panel"><h2>Attendance summary</h2>{attendanceStats.total?<><strong>{attendanceStats.rate}% present or late</strong><progress value={attendanceStats.present+attendanceStats.late} max={attendanceStats.total}/></>:<p>No attendance records yet.</p>}<div className="ap-metrics">{[['Present',attendanceStats.present],['Late',attendanceStats.late],['Absent',attendanceStats.absent],['Records',attendanceStats.total]].map(([l,v])=><div key={l}><small>{l}</small><strong>{v}</strong></div>)}</div><button onClick={()=>setTab('history')}>View history →</button></section>
+    </div>}
+    {tab==='performance'&&<div className="ap-grid"><section className="ap-panel"><h2>Strength progression</h2><label>Exercise<select value={lift} onChange={e=>setLift(e.target.value)}>{Array.from(new Set(['Bench Press','Back Squat','Deadlift','Hang Clean','Front Squat','Overhead Press',...workoutLogs.map(l=>l.exercise)])).sort().map(l=><option key={l}>{l}</option>)}</select></label><p>Heaviest logged set per day, last 12 recorded days. Not a tested max.</p>{trend.length?<div className="ap-chart">{trend.map(([d,w])=><div key={d}><span>{w}</span><div className="ap-bar" style={{height:Math.max(3,w/peak*130)+'px'}}/><small>{d.slice(5)}</small></div>)}</div>:<p>No weighted sets recorded for this exercise.</p>}</section>
+    <section className="ap-panel"><h2>Max records</h2>{!maxes.length?<p>No maxes saved.</p>:maxes.map(m=><div className="ap-row" key={m.id}><div><strong>{m.lift_name}</strong><small>{m.tested_on||'—'} · Est. 1RM {m.estimated_one_rm??'—'}</small>{m.notes&&<small>{m.notes}</small>}</div><b>{m.max_weight} lbs</b></div>)}</section>
+    <section className="ap-panel"><h2>Max submissions</h2>{!submissions.length?<p>No submissions yet.</p>:submissions.map(x=><div className="ap-row" key={x.id}><div><strong>{x.lift_name} · {x.submitted_weight} lbs</strong><small>{x.tested_on||'—'}{x.notes?' · '+x.notes:''}</small></div><span>{x.status}</span></div>)}<a href="/admin/max-submissions">Review submissions →</a></section></div>}
+    {tab==='history'&&<div className="ap-grid"><section className="ap-panel"><h2>Attendance history</h2>{!attendanceLogs.length?<p>No records.</p>:attendanceLogs.map(l=><div className="ap-row" key={l.id}><span>{l.attendance_date}</span><strong>{l.status}</strong></div>)}</section><section className="ap-panel"><h2>Workout history</h2>{!groupedWorkouts.length?<p>No workout history yet.</p>:groupedWorkouts.map(g=><details className="ap-day" key={g.workout_date}><summary>{g.workout_date} · {g.logs.length} logged sets</summary>{g.logs.map(l=><div className="ap-row" key={l.id}><div>{l.exercise} · Set {l.set_number}{l.notes&&<small>{l.notes}</small>}</div><strong>{l.weight??'—'} lbs × {l.reps_completed??'—'}</strong></div>)}</details>)}</section></div>}
+    <style jsx global>{`
+      .ap{background:#f3f5f8;color:#14233c;padding:clamp(10px,2vw,24px);font-family:Arial,sans-serif;border-radius:9px;font-size:14px}.ap *{box-sizing:border-box}.ap-hero{background:#10233f;color:white;border-bottom:3px solid #eab83e;border-radius:8px;padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.ap-person{display:flex;align-items:center;gap:12px;min-width:0}.ap-avatar{width:72px;height:72px;flex-shrink:0;background:#294369;border-radius:50%;display:grid;place-items:center;font-size:30px;font-weight:800;overflow:hidden}.ap-hero small{color:#eab83e;font-size:10px;letter-spacing:1px;font-weight:800}.ap h1{font-size:26px;margin:5px 0}.ap h2{font-size:17px;margin:0 0 10px}.ap-hero p{color:#dbe5f0;margin:0}.ap-actions,.ap-tabs{display:flex;gap:6px;flex-wrap:wrap}.ap button,.ap-actions a{font:inherit;font-size:12px;font-weight:700;background:white;color:#10233f;border:1px solid #cbd5e1;border-radius:5px;padding:8px 10px;text-decoration:none;cursor:pointer}.ap-tabs{margin:12px 0}.ap button[aria-pressed=true]{background:#eab83e;border-color:#d6a62c}.ap-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:12px 0}.ap-stats>div,.ap-panel{background:white;border:1px solid #dbe1e9;border-radius:8px;padding:13px;min-width:0}.ap-stats small,.ap-metrics small,.ap-row small{display:block;color:#536278;font-size:11px}.ap-stats strong{display:block;font-size:23px;margin-top:5px}.ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start}.ap-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px;margin:10px 0}.ap-metrics>div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:9px}.ap-metrics strong{display:block;font-size:18px;margin:4px 0}.ap-panel p{font-size:13px;color:#536278}.ap-panel a{color:#164e96;font-weight:700;font-size:13px}.ap-row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;padding:9px 0;font-size:13px}.ap-row small{margin-top:4px}.ap-panel progress{width:100%;accent-color:#c79a24;display:block;margin:9px 0;height:10px}.ap-panel select{display:block;padding:8px;border:1px solid #cbd5e1;border-radius:5px;background:white;color:#14233c;width:100%;margin:4px 0}.ap-day{border:1px solid #e2e8f0;border-radius:6px;padding:9px;margin:6px 0}.ap-day summary{font-weight:700;cursor:pointer}.ap-chart{display:flex;align-items:end;gap:6px;overflow-x:auto;padding:8px 0}.ap-chart>div{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-width:30px;font-size:11px}.ap-bar{background:#c79a24;width:100%;border-radius:3px 3px 0 0}.ap-warning{color:#991b1b}.ap :focus-visible{outline:2px solid #b88b13;outline-offset:2px}
+    `}</style>
+  </main>
 }

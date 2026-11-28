@@ -96,6 +96,10 @@ export default function AssignWorkoutPage() {
   const [message, setMessage] = useState('')
   const [savedWorkouts, setSavedWorkouts] = useState<DailyWorkout[]>([])
   const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [librarySearch, setLibrarySearch] = useState('')
+  const [weekStart, setWeekStart] = useState('')
+  const [saving, setSaving] = useState(false)
   const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -194,7 +198,7 @@ export default function AssignWorkoutPage() {
         const nextSetNumber = exercise.sets.length + 1
         return {
           ...exercise,
-          sets: [...exercise.sets, makeSet(nextSetNumber)],
+          sets: [...exercise.sets, { ...exercise.sets[exercise.sets.length - 1], id: crypto.randomUUID(), setNumber: nextSetNumber }],
         }
       })
     )
@@ -239,9 +243,9 @@ export default function AssignWorkoutPage() {
     )
   }
 
-  function startEditWorkout(workout: DailyWorkout) {
-    setEditingWorkoutId(workout.id)
-    setDate(workout.workout_date)
+  function startEditWorkout(workout: DailyWorkout, duplicate = false) {
+    setEditingWorkoutId(duplicate ? null : workout.id)
+    setDate(duplicate ? date : workout.workout_date)
     setTeam(workout.team_level)
     setTitle(workout.title)
 
@@ -261,7 +265,7 @@ export default function AssignWorkoutPage() {
       })) || [makeExercise()]
 
     setExercises(rebuiltExercises.length > 0 ? rebuiltExercises : [makeExercise()])
-    setMessage('Editing workout.')
+    setMessage(duplicate ? 'Template copied into draft. Choose a new date and save.' : 'Editing workout.')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -269,6 +273,10 @@ export default function AssignWorkoutPage() {
     e.preventDefault()
     setMessage('')
 
+    if (saving) return
+    if (!date) { setMessage('Error: Choose a workout date.'); return }
+    if (exercises.some(ex => !ex.name.trim() || ex.sets.some(set => !set.targetReps.trim() || !Number.isInteger(Number(set.targetReps)) || Number(set.targetReps) <= 0 || (set.useMax && (!set.percent.trim() || !Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))))) { setMessage('Error: Every exercise needs valid reps and, for percentage sets, a percentage and max lift.'); return }
+    if (new Set(exercises.map(ex => ex.name.trim().toLowerCase())).size !== exercises.length) { setMessage('Error: Use one exercise card per exercise to avoid duplicate set identifiers.'); return }
     if (!title.trim()) {
       setMessage('Workout title is required.')
       return
@@ -294,6 +302,9 @@ export default function AssignWorkoutPage() {
       return
     }
 
+    if (savedWorkouts.some(w=>w.id!==editingWorkoutId && w.workout_date===date && w.team_level===team)) { setMessage('Error: A workout already exists for this team and date. Edit that workout instead.'); return }
+    setSaving(true)
+    try {
     if (editingWorkoutId) {
       const { error } = await supabase
         .from('daily_workouts')
@@ -337,6 +348,8 @@ export default function AssignWorkoutPage() {
 
     resetForm()
     await loadPageData()
+    setMessage('Workout saved successfully.')
+    } finally { setSaving(false) }
   }
 
   async function deleteWorkout(workoutId: string) {
@@ -362,13 +375,17 @@ export default function AssignWorkoutPage() {
     setMessage('Workout deleted.')
   }
 
+  const visibleWorkouts = savedWorkouts.filter(w => (w.title+' '+w.team_level+' '+w.workout_date).toLowerCase().includes(search.toLowerCase()))
+  const week = Array.from({length:7},(_,i)=> {const d=new Date((weekStart || date || today)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10)})
   return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
+    <div style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
       <h1 style={{ marginBottom: 8 }}>Daily Workout Builder</h1>
-      <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
+      <p style={{ color: '#536278', marginBottom: 20 }}>
         Build a custom workout for a specific team and date using your exercise library and max percentages.
       </p>
 
+      <div style={panelStyle}><h2 style={{marginTop:0}}>Training calendar · 7-day view</h2><label style={labelStyle}>Start date <input type="date" value={weekStart || date} onChange={e=>setWeekStart(e.target.value)} style={{...inputStyle,width:'auto'}} /></label><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,145px),1fr))',gap:8}}>{week.map(day=><div key={day} style={{...exercisePreviewStyle,borderColor:day===date?'#d6a62c':'#dbe1e9'}}><strong>{day}</strong>{savedWorkouts.filter(w=>w.workout_date===day && w.team_level===team).map(w=><button key={w.id} type="button" onClick={()=>startEditWorkout(w)} style={{...secondaryButtonStyle,display:'block',width:'100%',marginTop:6}}>{w.title}</button>)}<button type="button" onClick={()=>{if(editingWorkoutId){setEditingWorkoutId(null)}setDate(day);setMessage('Draft date selected. Save to schedule.')}} style={{...secondaryButtonStyle,marginTop:6}}>Use date</button></div>)}</div></div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,480px),1fr))',gap:16,alignItems:'start'}}>
       <div style={panelStyle}>
         <div
           style={{
@@ -395,7 +412,7 @@ export default function AssignWorkoutPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))',
               gap: 12,
               marginBottom: 16,
             }}
@@ -430,7 +447,8 @@ export default function AssignWorkoutPage() {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
+          <label style={labelStyle}>Filter exercise library<input value={librarySearch} onChange={e=>setLibrarySearch(e.target.value)} placeholder="Search exercise or category" style={inputStyle}/></label>
+          <div style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
             {exercises.map((exercise) => (
               <div key={exercise.id} style={exerciseCardStyle}>
                 <div
@@ -448,7 +466,7 @@ export default function AssignWorkoutPage() {
                     style={inputStyle}
                   >
                     <option value="">Select exercise</option>
-                    {exerciseOptions.map((option) => (
+                    {exerciseOptions.filter(option=>option.name===exercise.name || (option.name+' '+(option.category||'')).toLowerCase().includes(librarySearch.toLowerCase())).map((option) => (
                       <option key={option.id} value={option.name}>
                         {option.name}{option.category ? ` (${option.category})` : ''}
                       </option>
@@ -472,7 +490,7 @@ export default function AssignWorkoutPage() {
                         border: '1px solid #3f3f46',
                         borderRadius: 10,
                         padding: 12,
-                        backgroundColor: '#18181b',
+                        backgroundColor: '#ffffff',
                       }}
                     >
                       <div style={{ marginBottom: 10, fontWeight: 700 }}>Set {set.setNumber}</div>
@@ -480,7 +498,7 @@ export default function AssignWorkoutPage() {
                       <div
                         style={{
                           display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr)) auto',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 105px), 1fr))',
                           gap: 10,
                           alignItems: 'center',
                         }}
@@ -556,44 +574,44 @@ export default function AssignWorkoutPage() {
               Add Exercise
             </button>
 
-            <button type="submit" style={buttonStyle}>
+            <button type="submit" disabled={saving} style={{...buttonStyle,backgroundColor:"#eab83e",color:"#10233f"}}>
               {editingWorkoutId ? 'Save Changes' : 'Save Workout'}
             </button>
           </div>
         </form>
 
         {message && (
-          <p style={{ marginTop: 16, color: message.startsWith('Error') ? '#f87171' : '#4ade80' }}>
+          <p style={{ marginTop: 16, color: message.startsWith('Error') ? '#a61b1b' : '#166534' }}>
             {message}
           </p>
         )}
       </div>
 
       <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Saved Daily Workouts</h2>
+        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><input aria-label="Search saved workouts" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title, team or date" style={{...inputStyle,marginBottom:12}}/>
 
         {loading && <p>Loading workouts...</p>}
 
         {!loading && savedWorkouts.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No saved workouts yet.</p>
+          <p style={{ color: '#536278' }}>No saved workouts yet.</p>
         )}
 
         {!loading && savedWorkouts.length > 0 && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {savedWorkouts.map((workout) => (
+          <div style={{ display: 'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap: 10 }}>
+            {visibleWorkouts.map((workout) => (
               <div key={workout.id} style={savedWorkoutCardStyle}>
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 20, fontWeight: 700 }}>{workout.title}</div>
-                  <div style={{ color: '#a1a1aa' }}>
+                  <div style={{ color: '#536278' }}>
                     {workout.team_level} • {workout.workout_date}
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
+                <details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
                   {workout.workout_data?.exercises?.map((exercise, index) => (
                     <div key={index} style={exercisePreviewStyle}>
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>
-                      <div style={{ color: '#d4d4d8' }}>
+                      <div style={{ color: '#536278' }}>
                         {exercise.sets
                           .map((set) => {
                             if (set.useMax && set.percent !== null) {
@@ -605,7 +623,7 @@ export default function AssignWorkoutPage() {
                       </div>
                     </div>
                   ))}
-                </div>
+                </div></details>
 
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
   <a
@@ -615,6 +633,7 @@ export default function AssignWorkoutPage() {
     Assign Workout
   </a>
 
+  <button onClick={() => startEditWorkout(workout,true)} style={buttonStyle}>Use as template</button>
   <button onClick={() => startEditWorkout(workout)} style={buttonStyle}>
     Edit Workout
   </button>
@@ -628,6 +647,7 @@ export default function AssignWorkoutPage() {
           </div>
         )}
       </div>
+      </div>
     </div>
   )
 }
@@ -637,51 +657,52 @@ const panelStyle: React.CSSProperties = {
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const exerciseCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const savedWorkoutCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const exercisePreviewStyle: React.CSSProperties = {
   border: '1px solid #3f3f46',
   borderRadius: 10,
   padding: 12,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  padding: 12,
+  boxSizing: 'border-box',
+  padding: 10,
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
 }
 
 const buttonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   cursor: 'pointer',
 }
 
@@ -689,8 +710,8 @@ const secondaryButtonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   cursor: 'pointer',
 }
 
@@ -706,7 +727,7 @@ const assignLinkStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
   border: '1px solid #2563eb',
-  backgroundColor: '#2563eb',
+  backgroundColor: '#10233f',
   color: '#ffffff',
   cursor: 'pointer',
   textDecoration: 'none',

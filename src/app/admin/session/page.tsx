@@ -69,7 +69,6 @@ export default function SessionPage() {
   const [selectedDate, setSelectedDate] = useState(today)
   const [rackCount, setRackCount] = useState(6)
 
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceStatus>>({})
   const [pods, setPods] = useState<Pod[]>([])
 
   const [minutes, setMinutes] = useState(10)
@@ -104,14 +103,14 @@ export default function SessionPage() {
   }, [timerRunning, liveSessionId])
 
   useEffect(() => {
-    if (!liveSessionId) return
+    if (!liveSessionId || loading) return
     saveLiveSession()
   }, [
     liveSessionId,
+    loading,
     selectedDate,
     teamFilter,
     rackCount,
-    attendanceMap,
     pods,
     secondsLeft,
     timerRunning,
@@ -177,9 +176,10 @@ export default function SessionPage() {
       .select('*')
       .order('updated_at', { ascending: false })
       .limit(1)
-      .single()
+      .maybeSingle()
 
-    if (!error && data) {
+    if (error) { setMessage('Error loading session: '+error.message); return }
+    if (data) {
       hydrateLiveSession(data as LiveRoomSession)
       return
     }
@@ -212,7 +212,7 @@ export default function SessionPage() {
   }
 
   function hydrateLiveSession(session: LiveRoomSession) {
-    const safeSeconds = session.timer_seconds && session.timer_seconds > 0 ? session.timer_seconds : 10 * 60
+    const safeSeconds = Number.isFinite(session.timer_seconds) && session.timer_seconds >= 0 ? session.timer_seconds : 10 * 60
     const safeMinutes = Math.min(60, Math.max(1, Math.round(safeSeconds / 60)))
 
     setLiveSessionId(session.id)
@@ -223,7 +223,6 @@ export default function SessionPage() {
     setMinutes(safeMinutes)
     setTimerRunning(session.timer_running || false)
     setPods((session.pods as Pod[]) || [])
-    setAttendanceMap((session.attendance_map as Record<string, AttendanceStatus>) || {})
     setSelectedWorkoutId(session.workout_id || '')
   }
 
@@ -239,7 +238,6 @@ export default function SessionPage() {
         timer_seconds: secondsLeft,
         timer_running: timerRunning,
         pods,
-        attendance_map: attendanceMap,
         workout_id: selectedWorkoutId || null,
         updated_at: new Date().toISOString(),
       })
@@ -247,6 +245,7 @@ export default function SessionPage() {
 
     if (error) {
       console.error(error)
+      setMessage('Error syncing session: '+error.message)
     }
   }
 
@@ -273,7 +272,7 @@ export default function SessionPage() {
   }
 
   function clearSessionBoard() {
-    setAttendanceMap({})
+    if (!window.confirm('Clear rack assignments, selected workout and timer? Attendance records will not change.')) return
     setPods([])
     setTimerRunning(false)
     setSecondsLeft(minutes * 60)
@@ -297,13 +296,6 @@ export default function SessionPage() {
     })
   }, [players, teamFilter])
 
-  const presentPlayers = useMemo(() => {
-    return filteredPlayers.filter((player) => {
-      const status = attendanceMap[player.id]
-      return status === 'PRESENT' || status === 'LATE'
-    })
-  }, [filteredPlayers, attendanceMap])
-
   const selectedWorkout = useMemo(() => {
     return availableWorkouts.find((w) => w.id === selectedWorkoutId) || null
   }, [availableWorkouts, selectedWorkoutId])
@@ -314,58 +306,14 @@ export default function SessionPage() {
     )
   }, [pods])
 
-  const unassignedPresentPlayers = useMemo(() => {
-    return presentPlayers.filter((player) => !assignedPlayerIds.has(player.id))
-  }, [presentPlayers, assignedPlayerIds])
-
-  function setPlayerAttendance(playerId: string, status: AttendanceStatus) {
-    setAttendanceMap((prev) => ({
-      ...prev,
-      [playerId]: status,
-    }))
-  }
-
-  function markAllVisible(status: AttendanceStatus) {
-    const updated: Record<string, AttendanceStatus> = {}
-    filteredPlayers.forEach((player) => {
-      updated[player.id] = status
-    })
-
-    setAttendanceMap((prev) => ({
-      ...prev,
-      ...updated,
-    }))
-  }
-
-  async function saveAttendance() {
-    setMessage('')
-
-    const rows = Object.entries(attendanceMap)
-      .filter(([, status]) => status === 'PRESENT' || status === 'ABSENT' || status === 'LATE')
-      .map(([athlete_id, status]) => ({
-        athlete_id,
-        attendance_date: selectedDate,
-        status,
-      }))
-
-    if (rows.length === 0) {
-      setMessage('No attendance marked yet.')
-      return
-    }
-
-    const { error } = await supabase.from('player_attendance_logs').upsert(rows, {
-      onConflict: 'athlete_id,attendance_date',
-    })
-
-    if (error) {
-      console.error(error)
-      setMessage(`Error saving attendance: ${error.message}`)
-    } else {
-      setMessage('Attendance saved successfully.')
-    }
-  }
+  const unassignedPlayers = useMemo(() => filteredPlayers.filter(p => !assignedPlayerIds.has(p.id)),[filteredPlayers,assignedPlayerIds])
+  const [rosterSearch,setRosterSearch] = useState('')
+  const [participantIds,setParticipantIds] = useState<string[]|null>(null)
+  const participants = filteredPlayers.filter(p=>participantIds===null||participantIds.includes(p.id))
+  const visibleUnassigned = unassignedPlayers.filter(p=>(p.first_name+' '+p.last_name).toLowerCase().includes(rosterSearch.trim().toLowerCase()))
 
   function buildPods() {
+    if (pods.some(p=>p.players.length) && !window.confirm('Rebuild racks and clear current assignments?')) return
     const numberOfPods = rackCount
 
     const newPods: Pod[] = Array.from({ length: numberOfPods }, (_, index) => ({
@@ -384,13 +332,14 @@ export default function SessionPage() {
       return
     }
 
-    const athletes: Athlete[] = [...presentPlayers]
+    const athletes: Athlete[] = [...participants]
 
     if (athletes.length === 0) {
-      setMessage('Mark at least one player Present or Late before assigning pods.')
+      setMessage('Select at least one player for rack assignment.')
       return
     }
 
+    if(pods.some(p=>p.players.length)&&!window.confirm('Replace existing rack assignments?')) return
     const clearedPods: Pod[] = pods.map((pod) => ({
       ...pod,
       players: [] as Athlete[],
@@ -419,7 +368,7 @@ export default function SessionPage() {
   }
 
   function assignPlayerToPod(playerId: string, podName: string) {
-    const selectedAthlete = presentPlayers.find((player) => player.id === playerId)
+    const selectedAthlete = filteredPlayers.find((player) => player.id === playerId)
     if (!selectedAthlete) return
 
     setPods((prev) => {
@@ -512,659 +461,38 @@ export default function SessionPage() {
     secondsLeft % 60
   ).padStart(2, '0')}`
 
-  const presentCount = filteredPlayers.filter((p) => attendanceMap[p.id] === 'PRESENT').length
-  const lateCount = filteredPlayers.filter((p) => attendanceMap[p.id] === 'LATE').length
-  const absentCount = filteredPlayers.filter((p) => attendanceMap[p.id] === 'ABSENT').length
-  const unmarkedCount = filteredPlayers.length - presentCount - lateCount - absentCount
-
-  return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
-      <h1 style={{ marginBottom: 8 }}>Start Lift Session</h1>
-      <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
-        Mark attendance, assign the workout, build pods, control the timer, and run the room.
-      </p>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
-        <StatCard label="Players Shown" value={String(filteredPlayers.length)} />
-        <StatCard label="Present" value={String(presentCount)} />
-        <StatCard label="Late" value={String(lateCount)} />
-        <StatCard label="Absent" value={String(absentCount)} />
-        <StatCard label="Unmarked" value={String(unmarkedCount)} />
-        <StatCard label="Ready For Pods" value={String(presentPlayers.length)} />
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Session Controls</h2>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: 12,
-            marginBottom: 12,
-          }}
-        >
-          <div>
-            <label style={labelStyle}>Date</label>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              style={inputStyle}
-            />
-          </div>
-
-          <div>
-            <label style={labelStyle}>Team</label>
-            <select
-              value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value)}
-              style={inputStyle}
-            >
-              <option value="All">All Teams</option>
-              {teamOptions.map((team) => (
-                <option key={team} value={team}>
-                  {team}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label style={labelStyle}>Racks In Use</label>
-            <select
-              value={rackCount}
-              onChange={(e) => setRackCount(Number(e.target.value))}
-              style={inputStyle}
-            >
-              <option value={5}>5</option>
-              <option value={6}>6</option>
-              <option value={7}>7</option>
-              <option value={8}>8</option>
-            </select>
-          </div>
-
-          <div>
-            <label style={labelStyle}>Assigned Workout</label>
-            <select
-              value={selectedWorkoutId}
-              onChange={(e) => setSelectedWorkoutId(e.target.value)}
-              style={inputStyle}
-            >
-              <option value="">Select saved workout</option>
-              {availableWorkouts.map((workout) => (
-                <option key={workout.id} value={workout.id}>
-                  {workout.title} ({workout.team_level} • {workout.workout_date})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-          <button onClick={refreshRoster} style={buttonStyle}>Refresh Roster</button>
-          <button onClick={clearSessionBoard} style={secondaryButtonStyle}>Clear Session</button>
-          <button onClick={() => markAllVisible('PRESENT')} style={presentButton}>Mark All Present</button>
-          <button onClick={() => markAllVisible('LATE')} style={lateButton}>Mark All Late</button>
-          <button onClick={() => markAllVisible('ABSENT')} style={absentButton}>Mark All Absent</button>
-          <button onClick={saveAttendance} style={buttonStyle}>Save Attendance</button>
-          <button onClick={buildPods} style={buttonStyle}>Create Empty Pods</button>
-          <button onClick={autoAssignPods} style={buttonStyle}>Auto Assign Pods</button>
-        </div>
-
-        {message && (
-          <p style={{ color: message.startsWith('Error') ? '#f87171' : '#4ade80', marginBottom: 0 }}>
-            {message}
-          </p>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Assigned Workout</h2>
-
-        {!selectedWorkoutId && (
-          <p style={{ color: '#d4d4d8' }}>No workout selected for this live session.</p>
-        )}
-
-        {selectedWorkoutId && !selectedWorkout && (
-          <p style={{ color: '#d4d4d8' }}>Selected workout not found.</p>
-        )}
-
-        {selectedWorkout && (
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>
-              {selectedWorkout.title}
-            </div>
-            <div style={{ color: '#a1a1aa', marginBottom: 12 }}>
-              {selectedWorkout.team_level} • {selectedWorkout.workout_date}
-            </div>
-
-            <div style={{ display: 'grid', gap: 10 }}>
-              {selectedWorkout.workout_data?.exercises?.map((exercise, index) => (
-                <div key={index} style={podCardStyle}>
-                  <div style={{ fontWeight: 700 }}>{exercise.name}</div>
-                  <div style={{ color: '#d4d4d8' }}>
-                    {exercise.sets
-                      .map((set) => {
-                        if (set.useMax && set.percent !== null) {
-                          return `${set.targetReps} reps @ ${set.percent}%`
-                        }
-                        return `${set.targetReps} reps`
-                      })
-                      .join(' | ')}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div style={timerPanelStyle}>
-        <div style={timerHeaderStyle}>
-          <div>
-            <h2 style={{ margin: '0 0 6px 0' }}>Live Lift Timer</h2>
-            <div style={{ color: '#a1a1aa', fontSize: 14 }}>
-              Set any timer from 1 to 60 minutes
-            </div>
-          </div>
-
-          <div style={timerBoardStyle}>
-            <div style={{ fontSize: 18, color: '#a1a1aa', marginBottom: 8 }}>Current Interval</div>
-            <div style={timerTextStyle}>{formattedTime}</div>
-            <div style={{ color: secondsLeft === 0 ? '#f87171' : '#4ade80', fontWeight: 700 }}>
-              {secondsLeft === 0 ? 'Time is up — rotate racks' : timerRunning ? 'Timer running' : 'Timer paused'}
-            </div>
-          </div>
-        </div>
-
-        <div style={presetRowStyle}>
-          {[5, 10, 15, 20].map((preset) => (
-            <button
-              key={preset}
-              onClick={() => applyTimerMinutes(preset)}
-              style={{
-                ...presetButtonStyle,
-                ...(minutes === preset ? presetButtonActiveStyle : {}),
-              }}
-            >
-              {preset} min
-            </button>
-          ))}
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: 12,
-            marginTop: 16,
-            marginBottom: 12,
-          }}
-        >
-          <div>
-            <label style={labelStyle}>Timer Minutes</label>
-            <select
-              value={minutes}
-              onChange={(e) => applyTimerMinutes(Number(e.target.value))}
-              style={inputStyle}
-              disabled={timerRunning}
-            >
-              {Array.from({ length: 60 }, (_, i) => i + 1).map((minute) => (
-                <option key={minute} value={minute}>
-                  {minute} minute{minute === 1 ? '' : 's'}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label style={labelStyle}>Quick Adjust</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                onClick={() => adjustTimerMinutes(-1)}
-                style={smallTimerButtonStyle}
-                disabled={timerRunning || minutes <= 1}
-              >
-                -1 min
-              </button>
-              <button
-                onClick={() => adjustTimerMinutes(1)}
-                style={smallTimerButtonStyle}
-                disabled={timerRunning || minutes >= 60}
-              >
-                +1 min
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button onClick={startTimer} style={presentButton}>Start</button>
-          <button onClick={pauseTimer} style={lateButton}>Pause</button>
-          <button onClick={resetTimer} style={buttonStyle}>Reset</button>
-          <button onClick={rotatePods} style={absentButton}>Rotate Pods</button>
-          <a href="/admin/session/tv" target="_blank" rel="noreferrer" style={tvLinkStyle}>
-            Open TV View
-          </a>
-        </div>
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Roster</h2>
-
-        {loading && <p>Loading players...</p>}
-
-        {!loading && filteredPlayers.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No players found for this filter.</p>
-        )}
-
-        {!loading && filteredPlayers.length > 0 && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {filteredPlayers.map((player) => {
-              const status = attendanceMap[player.id] || ''
-
-              return (
-                <div key={player.id} style={playerRowStyle}>
-                  <div>
-                    <div style={{ fontWeight: 700 }}>
-                      {player.first_name} {player.last_name}
-                    </div>
-                    <div style={{ color: '#a1a1aa', fontSize: 14 }}>
-                      {player.team_level || 'No team'} • Grade {player.grad_year ?? '-'}
-                    </div>
-                  </div>
-
-                  <div style={{ color: '#d4d4d8' }}>
-                    {player.positions?.length ? player.positions.join(', ') : '—'}
-                  </div>
-
-                  <div>
-                    <span style={getStatusBadgeStyle(status)}>
-                      {status || 'Not Marked'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button onClick={() => setPlayerAttendance(player.id, 'PRESENT')} style={presentButton}>
-                      Present
-                    </button>
-                    <button onClick={() => setPlayerAttendance(player.id, 'LATE')} style={lateButton}>
-                      Late
-                    </button>
-                    <button onClick={() => setPlayerAttendance(player.id, 'ABSENT')} style={absentButton}>
-                      Absent
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Drag & Drop Pod Assignment</h2>
-
-        {pods.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>
-            Create empty pods first. Then drag present players into pods.
-          </p>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '300px 1fr',
-              gap: 16,
-              alignItems: 'start',
-            }}
-          >
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDropToUnassigned}
-              style={{
-                border: '2px dashed #52525b',
-                borderRadius: 12,
-                padding: 16,
-                backgroundColor: '#18181b',
-                minHeight: 220,
-              }}
-            >
-              <div style={{ fontWeight: 700, marginBottom: 12 }}>Unassigned Present Players</div>
-
-              {unassignedPresentPlayers.length === 0 ? (
-                <p style={{ color: '#a1a1aa', margin: 0 }}>No unassigned present players.</p>
-              ) : (
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {unassignedPresentPlayers.map((player) => (
-                    <div
-                      key={player.id}
-                      draggable
-                      onDragStart={() => handleDragStart(player.id)}
-                      style={draggablePlayerStyle}
-                    >
-                      <div style={{ fontWeight: 700 }}>
-                        {player.first_name} {player.last_name}
-                      </div>
-                      <div style={{ color: '#a1a1aa', fontSize: 13 }}>
-                        {player.team_level || 'No team'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: 12,
-              }}
-            >
-              {pods.map((pod) => (
-                <div
-                  key={pod.podName}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => handleDropOnPod(pod.podName)}
-                  style={dropPodStyle}
-                >
-                  <div style={{ fontWeight: 700, fontSize: 18 }}>{pod.rackName}</div>
-                  <div style={{ color: '#93c5fd', marginBottom: 12 }}>{pod.podName}</div>
-
-                  {pod.players.length === 0 ? (
-                    <p style={{ color: '#a1a1aa', margin: 0 }}>Drop players here</p>
-                  ) : (
-                    <div style={{ display: 'grid', gap: 10 }}>
-                      {pod.players.map((player) => (
-                        <div
-                          key={player.id}
-                          draggable
-                          onDragStart={() => handleDragStart(player.id)}
-                          style={draggablePlayerStyle}
-                        >
-                          <div style={{ fontWeight: 700 }}>
-                            {player.first_name} {player.last_name}
-                          </div>
-                          <div style={{ color: '#a1a1aa', fontSize: 13 }}>
-                            {player.team_level || 'No team'}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Rack Assignments</h2>
-
-        {pods.length === 0 ? (
-          <p style={{ color: '#d4d4d8' }}>
-            No pods built yet. Create empty pods first.
-          </p>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: 12,
-            }}
-          >
-            {pods.map((pod) => (
-              <div key={pod.podName} style={podCardStyle}>
-                <div style={{ fontWeight: 700, fontSize: 18 }}>{pod.rackName}</div>
-                <div style={{ color: '#93c5fd', marginBottom: 12 }}>{pod.podName}</div>
-
-                {pod.players.length === 0 ? (
-                  <p style={{ color: '#d4d4d8', margin: 0 }}>No players assigned</p>
-                ) : (
-                  <ul style={{ margin: 0, paddingLeft: 18 }}>
-                    {pod.players.map((player) => (
-                      <li key={player.id} style={{ marginBottom: 6 }}>
-                        {player.first_name} {player.last_name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={statCardStyle}>
-      <div style={statLabelStyle}>{label}</div>
-      <div style={statValueStyle}>{value}</div>
-    </div>
-  )
-}
-
-function getStatusBadgeStyle(status: string): React.CSSProperties {
-  if (status === 'PRESENT') return badge('#166534')
-  if (status === 'LATE') return badge('#a16207')
-  if (status === 'ABSENT') return badge('#991b1b')
-  return badge('#3f3f46')
-}
-
-function badge(backgroundColor: string): React.CSSProperties {
-  return {
-    backgroundColor,
-    color: '#ffffff',
-    padding: '8px 12px',
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 700,
-    display: 'inline-block',
+  if(loading) return <p>Loading lift session…</p>
+  const chooseTeam=(team:string)=>{
+    if(pods.some(p=>p.players.length)&&!window.confirm('Change team and clear current rack assignments?'))return
+    setTeamFilter(team);setPods([]);setParticipantIds(null);setSelectedWorkoutId('')
   }
-}
-
-const statCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#18181b',
-}
-
-const statLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
-  fontSize: 14,
-  marginBottom: 8,
-}
-
-const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
-  fontSize: 28,
-  fontWeight: 700,
-}
-
-const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
-  borderRadius: 12,
-  padding: 16,
-  marginBottom: 20,
-  backgroundColor: '#18181b',
-}
-
-const timerPanelStyle: React.CSSProperties = {
-  border: '1px solid #2563eb',
-  borderRadius: 12,
-  padding: 16,
-  marginBottom: 20,
-  backgroundColor: '#111827',
-}
-
-const timerHeaderStyle: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'flex-start',
-  gap: 16,
-  flexWrap: 'wrap',
-}
-
-const timerBoardStyle: React.CSSProperties = {
-  border: '1px solid #374151',
-  borderRadius: 12,
-  padding: 24,
-  backgroundColor: '#030712',
-  textAlign: 'center',
-  minWidth: 220,
-}
-
-const timerTextStyle: React.CSSProperties = {
-  fontSize: 72,
-  fontWeight: 800,
-  letterSpacing: 2,
-  marginBottom: 10,
-}
-
-const presetRowStyle: React.CSSProperties = {
-  display: 'flex',
-  gap: 8,
-  flexWrap: 'wrap',
-  marginTop: 16,
-}
-
-const presetButtonStyle: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const presetButtonActiveStyle: React.CSSProperties = {
-  border: '1px solid #1d4ed8',
-  backgroundColor: '#1d4ed8',
-}
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  marginBottom: 6,
-  color: '#d4d4d8',
-}
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: 12,
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-}
-
-const playerRowStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 10,
-  padding: 16,
-  backgroundColor: '#27272a',
-  display: 'grid',
-  gridTemplateColumns: '1.4fr 1fr 0.9fr 1.8fr',
-  gap: 12,
-  alignItems: 'center',
-}
-
-const podCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 10,
-  padding: 16,
-  backgroundColor: '#27272a',
-}
-
-const buttonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const secondaryButtonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const presentButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #166534',
-  backgroundColor: '#166534',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const lateButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #a16207',
-  backgroundColor: '#a16207',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const absentButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #991b1b',
-  backgroundColor: '#991b1b',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const tvLinkStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #2563eb',
-  backgroundColor: '#2563eb',
-  color: '#ffffff',
-  cursor: 'pointer',
-  textDecoration: 'none',
-  display: 'inline-block',
-}
-
-const draggablePlayerStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 10,
-  padding: 12,
-  backgroundColor: '#27272a',
-  cursor: 'grab',
-}
-
-const dropPodStyle: React.CSSProperties = {
-  border: '2px dashed #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#18181b',
-  minHeight: 220,
-}
-
-const smallTimerButtonStyle: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-  cursor: 'pointer',
+  const move=(id:string,target:string)=>target?assignPlayerToPod(id,target):removePlayerFromPods(id)
+  function playerRow(player:Athlete,current:string){
+    return <div className="ls-player" key={player.id} draggable onDragStart={e=>{e.dataTransfer.setData('text/plain',player.id);handleDragStart(player.id)}} onDragEnd={()=>setDraggedPlayerId(null)}>
+      <span title={player.first_name+' '+player.last_name}>{player.first_name} {player.last_name}</span>
+      <select aria-label={'Rack for '+player.first_name+' '+player.last_name} value={current} onChange={e=>move(player.id,e.target.value)}><option value="">Unassigned</option>{pods.map(p=><option key={p.podName} value={p.podName}>{p.rackName}</option>)}</select>
+    </div>
+  }
+  return <main className="ls">
+    <header className="ls-header"><div><small>EAGLE STRENGTH • TRAINING OPERATIONS</small><h1>Lift Session</h1><p>Control the room, workout and rack rotations from one screen.</p></div><div className="ls-actions"><a href="/admin/monitor">Live Monitor ↗</a><a className="ls-gold" href="/admin/session/tv" target="_blank" rel="noopener noreferrer">Open TV View ↗</a></div></header>
+    {!liveSessionId&&<p role="alert">Session is not connected. Reload before using controls.</p>}
+    {message&&<p role="status" className={message.startsWith('Error')?'ls-error':'ls-notice'}>{message}</p>}
+    <fieldset disabled={!liveSessionId} className="ls-fieldset">
+    <section className="ls-panel"><div className="ls-title"><h2>Session setup</h2><div className="ls-actions"><button onClick={refreshRoster}>Refresh roster</button><button onClick={clearSessionBoard}>Clear session</button></div></div>
+      <div className="ls-setup"><label>Date<input type="date" value={selectedDate} onChange={e=>{if(e.target.value){setSelectedDate(e.target.value);setSelectedWorkoutId('')}}}/></label><label>Team<select value={teamFilter} onChange={e=>chooseTeam(e.target.value)}><option value="All">All Teams</option>{Array.from(new Set([...teamOptions,...(teamFilter==='All'?[]:[teamFilter])])).map(t=><option key={t}>{t}</option>)}</select></label><label>Racks in use<select value={rackCount} onChange={e=>setRackCount(Number(e.target.value))}>{Array.from({length:12},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></label><label>Workout<select value={selectedWorkoutId} onChange={e=>setSelectedWorkoutId(e.target.value)}><option value="">Select saved workout</option>{availableWorkouts.map(w=><option key={w.id} value={w.id}>{w.title} • {w.team_level}</option>)}</select></label></div>
+      <div className="ls-summary"><span><strong>{filteredPlayers.length}</strong> roster</span><span><strong>{pods.length}</strong> racks built</span><span><strong>{filteredPlayers.filter(p=>assignedPlayerIds.has(p.id)).length}</strong> assigned</span><span><strong>{unassignedPlayers.length}</strong> unassigned</span></div>
+    </section>
+    <div className="ls-top">
+      <section className="ls-panel"><div className="ls-title"><h2>Interval timer</h2><small>{secondsLeft===0?'Interval finished':timerRunning?'Running':'Paused'}</small></div><div className="ls-timer"><strong>{formattedTime}</strong><div className="ls-actions"><button className="ls-gold" disabled={timerRunning} onClick={startTimer}>Start</button><button disabled={!timerRunning} onClick={pauseTimer}>Pause</button><button onClick={resetTimer}>Reset</button></div></div><div className="ls-actions ls-presets">{[5,10,15,20].map(n=><button key={n} disabled={timerRunning} aria-pressed={minutes===n} onClick={()=>applyTimerMinutes(n)}>{n}m</button>)}<label className="ls-inline">Minutes <input type="number" min={1} max={60} value={minutes} disabled={timerRunning} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=60)applyTimerMinutes(n)}}/></label><button disabled={timerRunning||minutes<=1} onClick={()=>adjustTimerMinutes(-1)}>−1</button><button disabled={timerRunning||minutes>=60} onClick={()=>adjustTimerMinutes(1)}>+1</button><button className="ls-gold" onClick={rotatePods}>Rotate racks</button></div></section>
+      <section className="ls-panel"><div className="ls-title"><h2>Workout overview</h2>{selectedWorkout&&<small>{selectedWorkout.workout_data?.exercises?.length||0} exercises</small>}</div>{!selectedWorkout?<p className="ls-muted">Select a workout above to display its exercises.</p>:<><h3>{selectedWorkout.title}</h3><div className="ls-workout">{selectedWorkout.workout_data?.exercises?.map((ex,i)=><div key={i}><strong>{ex.name}</strong><span>{(ex.sets||[]).map(set=>set.targetReps+' reps'+(set.useMax&&set.percent!==null?' @ '+set.percent+'%':'')).join(' · ')}</span></div>)}</div></>}</section>
+    </div>
+    <section className="ls-panel"><div className="ls-title"><h2>Rack board</h2><div className="ls-actions"><button onClick={buildPods}>Build {rackCount} racks</button><button className="ls-gold" onClick={autoAssignPods} disabled={!pods.length}>Auto assign</button></div></div><p className="ls-muted">Drag athletes between racks or use the rack dropdown. No attendance marking required.</p>
+    {pods.length!==rackCount&&pods.length>0&&<p className="ls-muted">Rack count changed. Build racks to apply the new count.</p>}
+    <details className="ls-participants"><summary>Choose players for auto assignment ({participants.length} selected)</summary><div className="ls-actions"><button onClick={()=>setParticipantIds(null)}>Select all</button><button onClick={()=>setParticipantIds([])}>Clear selection</button></div><div className="ls-checks">{filteredPlayers.map(p=><label key={p.id}><input type="checkbox" checked={participantIds===null||participantIds.includes(p.id)} onChange={e=>{const ids=participantIds??filteredPlayers.map(x=>x.id);setParticipantIds(e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}}/>{p.first_name} {p.last_name}</label>)}</div></details>
+    <div className="ls-board"><aside className="ls-unassigned" onDragOver={e=>e.preventDefault()} onDrop={handleDropToUnassigned}><h3>Unassigned ({unassignedPlayers.length})</h3><input aria-label="Search unassigned players" placeholder="Find player…" value={rosterSearch} onChange={e=>setRosterSearch(e.target.value)}/><div className="ls-roster">{visibleUnassigned.map(p=>playerRow(p,''))}{!visibleUnassigned.length&&<p className="ls-muted">No matching players.</p>}</div></aside><div className="ls-racks">{!pods.length&&<p className="ls-muted">Build racks to begin assigning players.</p>}{pods.map(p=><section key={p.podName} className="ls-rack" onDragOver={e=>e.preventDefault()} onDrop={()=>handleDropOnPod(p.podName)}><div className="ls-rack-title"><strong>{p.rackName}</strong><small>{p.podName} · {p.players.length}</small></div>{p.players.map(x=>playerRow(x,p.podName))}{!p.players.length&&<p className="ls-muted">Drop players here</p>}</section>)}</div></div></section>
+    </fieldset>
+    <style jsx global>{`
+      .ls{background:#f3f5f8;color:#14233c;padding:clamp(10px,2vw,24px);border-radius:10px;font-family:Arial,sans-serif;font-size:14px}.ls *{box-sizing:border-box}.ls h1{font-size:26px;margin:4px 0}.ls h2{font-size:17px;margin:0}.ls h3{font-size:14px;margin:8px 0}.ls-header{background:#10233f;color:white;border-bottom:3px solid #eab83e;border-radius:8px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.ls-header small{color:#eab83e;font-size:10px;font-weight:800;letter-spacing:1px}.ls-header p{margin:4px 0;color:#dbe5f0;font-size:13px}.ls-fieldset{border:0;padding:0;margin:0;min-width:0}.ls-panel{background:white;border:1px solid #dbe1e9;border-radius:8px;padding:13px;margin-top:12px;min-width:0}.ls-title,.ls-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.ls-title{justify-content:space-between;margin-bottom:10px}.ls button,.ls-actions a{font:inherit;font-size:12px;font-weight:700;cursor:pointer;background:white;color:#14233c;border:1px solid #cbd5e1;border-radius:5px;padding:7px 10px;text-decoration:none}.ls button:disabled{opacity:.45;cursor:default}.ls .ls-gold,.ls button[aria-pressed=true]{background:#eab83e;border-color:#d6a62c;color:#10233f}.ls input:not([type=checkbox]),.ls select{font:inherit;font-size:13px;background:white;color:#14233c;border:1px solid #cbd5e1;border-radius:5px;padding:7px;min-width:0;width:100%}.ls label{font-size:12px;font-weight:700;display:block}.ls label input,.ls label select{margin-top:4px}.ls-setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}.ls-summary{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;color:#536278;font-size:12px}.ls-summary strong{color:#10233f;font-size:16px}.ls-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}.ls-timer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;background:#10233f;color:white;border-radius:6px;padding:10px 12px}.ls-timer strong{font-size:38px;line-height:1;font-variant-numeric:tabular-nums}.ls-presets{margin-top:9px}.ls-inline{display:flex!important;align-items:center;gap:5px}.ls-inline input{width:62px!important;margin:0!important}.ls-workout{max-height:190px;overflow:auto}.ls-workout>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #e2e8f0;font-size:12px}.ls-workout span{color:#536278;text-align:right}.ls-muted{font-size:12px;color:#536278;margin:7px 0}.ls-board{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start}.ls-unassigned,.ls-rack{background:#f8fafc;border:1px solid #dbe1e9;border-radius:6px;padding:8px;min-width:0}.ls-roster{max-height:380px;overflow:auto;margin-top:6px}.ls-racks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px}.ls-rack-title{display:flex;justify-content:space-between;align-items:center;background:#10233f;color:white;padding:7px;border-radius:4px;margin-bottom:5px}.ls-rack-title small{color:#eab83e;font-size:11px}.ls-player{display:flex;justify-content:space-between;align-items:center;gap:5px;padding:5px 0;border-bottom:1px solid #e2e8f0;cursor:grab;font-size:12px}.ls-player span{overflow-wrap:anywhere;min-width:0}.ls-player select{width:95px;flex-shrink:0;font-size:11px;padding:3px}.ls-participants{margin:10px 0;border:1px solid #e2e8f0;border-radius:5px;padding:8px;font-size:12px}.ls-participants summary{cursor:pointer;font-weight:700}.ls-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:5px;max-height:180px;overflow:auto;margin-top:8px}.ls-checks label{display:flex;align-items:center;gap:5px}.ls-error{color:#991b1b}.ls-notice{color:#166534}.ls :focus-visible{outline:2px solid #b88b13;outline-offset:2px}@media(max-width:700px){.ls-board{grid-template-columns:1fr}.ls-roster{max-height:210px}}
+    `}</style>
+  </main>
 }

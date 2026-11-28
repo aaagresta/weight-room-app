@@ -123,49 +123,78 @@ export default function AssignWorkoutPage() {
   const [dropFolder, setDropFolder] = useState<string|null>(null)
   const dragId = React.useRef<string|null>(null)
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('eagle-strength-preview-workout-folders-v1')
-      if (raw) {
-        const data = JSON.parse(raw)
-        if (Array.isArray(data.folders)) setFolders(data.folders)
-        if (data.links && typeof data.links === 'object') setFolderLinks(data.links)
-      }
-    } catch { setFolderNotice('Local folder preferences could not be loaded.') }
+  const [folderBusy,setFolderBusy]=useState(false)
+  const folderLock=React.useRef(false)
+  const [legacyFolders,setLegacyFolders]=useState(false)
+  async function loadFolders(){
+    const [fr,lr]=await Promise.all([
+      supabase.from('workout_folders').select('id,name').order('name'),
+      supabase.from('workout_folder_links').select('workout_id,folder_id')
+    ])
+    if(fr.error||lr.error){setFoldersReady(false);setFolderNotice('Unable to load shared folders: '+(fr.error||lr.error)?.message);return false}
+    setFolders(fr.data||[])
+    setFolderLinks(Object.fromEntries((lr.data||[]).map(x=>[x.workout_id,x.folder_id])))
+    setActiveFolder(prev=>prev==='all'||prev==='unfiled'||(fr.data||[]).some(x=>x.id===prev)?prev:'all')
     setFoldersReady(true)
-  }, [])
-  useEffect(() => {
-    if (!foldersReady) return
-    try { localStorage.setItem('eagle-strength-preview-workout-folders-v1', JSON.stringify({folders,links:folderLinks})) }
-    catch { setFolderNotice('Folder changes are available for this session only.') }
-  }, [folders,folderLinks,foldersReady])
-
-  function createFolder() {
-    const name = folderName.trim()
-    if (!name || folders.some(f=>f.name.toLowerCase()===name.toLowerCase())) {setFolderNotice('Enter a unique folder name.');return}
-    const id=crypto.randomUUID()
-    setFolders(prev=>[...prev,{id,name}])
-    setFolderName('')
-    setFolderNotice('Folder created. Drag a workout onto it or use Move to folder.')
+    return true
   }
-  function moveWorkout(id:string, folder:string) {
-    if (!savedWorkouts.some(w=>w.id===id) || (folder && !folders.some(f=>f.id===folder))) return
-    setFolderLinks(prev=>{const next={...prev};if(folder)next[id]=folder;else delete next[id];return next})
-    setFolderNotice('Workout moved. Its date and assignment are unchanged.')
+  useEffect(()=>{
+    void loadFolders()
+    try{setLegacyFolders(!!localStorage.getItem('eagle-strength-preview-workout-folders-v1'))}catch{}
+  },[])
+  async function folderAction(action:()=>Promise<void>,success:string){
+    if(!foldersReady||folderLock.current)return
+    folderLock.current=true;setFolderBusy(true);setFolderNotice('')
+    try{await action();if(await loadFolders())setFolderNotice(success)}
+    catch(e){setFolderNotice('Folder operation failed: '+((e as {message?:string})?.message||'Unknown error'));await loadFolders()}
+    finally{folderLock.current=false;setFolderBusy(false)}
   }
-  function renameFolder(id:string) {
+  async function createFolder(){
+    const name=folderName.trim()
+    if(!name||name.length>80||folders.some(f=>f.name.trim().toLowerCase()===name.toLowerCase())){setFolderNotice('Enter a unique folder name, up to 80 characters.');return}
+    await folderAction(async()=>{const {error}=await supabase.from('workout_folders').insert({name}).select('id').single();if(error)throw error;setFolderName('')},'Shared folder created. Drag a workout onto it or use Move to folder.')
+  }
+  async function moveWorkout(id:string,folder:string){
+    if(!savedWorkouts.some(w=>w.id===id)||(folder&&!folders.some(f=>f.id===folder)))return
+    await folderAction(async()=>{
+      const result=folder?await supabase.from('workout_folder_links').upsert({workout_id:id,folder_id:folder},{onConflict:'workout_id'}).select('workout_id').single():await supabase.from('workout_folder_links').delete().eq('workout_id',id)
+      if(result.error)throw result.error
+    },'Workout folder updated. Its date and assignment are unchanged.')
+  }
+  async function renameFolder(id:string){
     const f=folders.find(f=>f.id===id);if(!f)return
-    const name=window.prompt('Rename folder',f.name)?.trim()
+    const name=window.prompt('Rename shared folder',f.name)?.trim()
     if(!name)return
-    if(folders.some(x=>x.id!==id&&x.name.toLowerCase()===name.toLowerCase())){setFolderNotice('Choose a unique folder name.');return}
-    setFolders(prev=>prev.map(x=>x.id===id?{...x,name}:x))
+    if(name.length>80||folders.some(x=>x.id!==id&&x.name.trim().toLowerCase()===name.toLowerCase())){setFolderNotice('Choose a unique folder name, up to 80 characters.');return}
+    await folderAction(async()=>{const {error}=await supabase.from('workout_folders').update({name}).eq('id',id).select('id').single();if(error)throw error},'Shared folder renamed.')
   }
-  function removeFolder(id:string) {
-    if(!window.confirm('Remove this folder? Workouts will return to Unfiled, not be deleted.'))return
-    setFolders(prev=>prev.filter(f=>f.id!==id))
-    setFolderLinks(prev=>Object.fromEntries(Object.entries(prev).filter(([,value])=>value!==id)))
-    if(activeFolder===id)setActiveFolder('all')
-    setFolderNotice('Folder removed. All workouts were kept.')
+  async function removeFolder(id:string){
+    if(!window.confirm('Remove this shared folder for all coaches? Workouts will return to Unfiled, not be deleted.'))return
+    await folderAction(async()=>{const {error}=await supabase.from('workout_folders').delete().eq('id',id).select('id').single();if(error)throw error},'Folder removed. All workouts were kept.')
+  }
+  async function importLocalFolders(){
+    if(!window.confirm('Import your browser-only folder names and assignments into shared storage? Existing shared workout assignments will not be overwritten.'))return
+    await folderAction(async()=>{
+      const raw=localStorage.getItem('eagle-strength-preview-workout-folders-v1')
+      if(!raw)return
+      const draft=JSON.parse(raw) as {folders?:{id:string;name:string}[];links?:Record<string,string>}
+      const source=Array.isArray(draft.folders)?draft.folders:[]
+      const mapped:Record<string,string>={}
+      const live=await supabase.from('workout_folders').select('id,name')
+      if(live.error)throw live.error
+      const known=new Map((live.data||[]).map(f=>[f.name.trim().toLowerCase(),f.id]))
+      for(const f of source){
+        if(typeof f.id!=='string'||typeof f.name!=='string')continue
+        const name=f.name.trim();if(!name||name.length>80)continue
+        let id=known.get(name.toLowerCase())
+        if(!id){const {data,error}=await supabase.from('workout_folders').insert({name}).select('id').single();if(error)throw error;id=data.id;known.set(name.toLowerCase(),data.id)}
+        if(id)mapped[f.id]=id
+      }
+      const valid=new Set(savedWorkouts.map(w=>w.id))
+      const rows=Object.entries(draft.links||{}).filter(([id,f])=>valid.has(id)&&!!mapped[f]).map(([workout_id,f])=>({workout_id,folder_id:mapped[f]}))
+      if(rows.length){const {error}=await supabase.from('workout_folder_links').upsert(rows,{onConflict:'workout_id',ignoreDuplicates:true});if(error)throw error}
+      localStorage.removeItem('eagle-strength-preview-workout-folders-v1');setLegacyFolders(false)
+    },'Browser folders imported. Existing shared assignments were preserved.')
   }
   const [librarySearch, setLibrarySearch] = useState('')
   const [weekStart, setWeekStart] = useState('')
@@ -674,13 +703,14 @@ export default function AssignWorkoutPage() {
       </div>
 
       <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><p style={{fontSize:12,color:'#536278'}}>Preview folders are saved in this browser only; shared coach storage is not connected yet.</p>
-        <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}><input aria-label="New folder name" value={folderName} maxLength={80} onChange={e=>setFolderName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();createFolder()}}} placeholder="New folder name" style={{...inputStyle,flex:'1 1 160px',width:'auto'}}/><button type="button" onClick={createFolder} style={{...buttonStyle,background:'#eab83e'}}>+ New folder</button></div>
+        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><p style={{fontSize:12,color:'#536278'}}>Folders are saved in Supabase and shared with approved coaches. Moving a workout does not duplicate it.</p>
+        <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}><input aria-label="New folder name" value={folderName} maxLength={80} onChange={e=>setFolderName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();createFolder()}}} placeholder="New folder name" style={{...inputStyle,flex:'1 1 160px',width:'auto'}}/><button type="button" disabled={!foldersReady||folderBusy} onClick={createFolder} style={{...buttonStyle,background:'#eab83e'}}>+ New folder</button></div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8,marginBottom:12}}>
         {[{id:'all',name:'All workouts'},{id:'unfiled',name:'Unfiled'},...folders].map(f=><div key={f.id} onDragOver={e=>{if(f.id!=='all'&&dragId.current){e.preventDefault();setDropFolder(f.id)}}} onDragLeave={()=>setDropFolder(null)} onDrop={e=>{e.preventDefault();if(f.id!=='all'&&dragId.current)moveWorkout(dragId.current,f.id==='unfiled'?'':f.id);dragId.current=null;setDropFolder(null)}} style={{border:'1px solid '+(activeFolder===f.id||dropFolder===f.id?'#b58b24':'#dbe1e9'),background:activeFolder===f.id||dropFolder===f.id?'#fff4d1':'#f8fafc',borderRadius:8,padding:8}}>
           <button type="button" aria-pressed={activeFolder===f.id} onClick={()=>setActiveFolder(f.id)} style={{...buttonStyle,border:0,background:'transparent',padding:4,width:'100%',textAlign:'left',overflowWrap:'anywhere'}}>📁 {f.name} <span style={{color:'#536278',fontSize:12}}>({savedWorkouts.filter(w=>f.id==='all'||(f.id==='unfiled'?!folderLinks[w.id]:folderLinks[w.id]===f.id)).length})</span></button>
-          {f.id!=='all'&&f.id!=='unfiled'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" onClick={()=>renameFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Rename</button><button type="button" onClick={()=>removeFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Remove folder</button></div>}
+          {f.id!=='all'&&f.id!=='unfiled'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" disabled={!foldersReady||folderBusy} onClick={()=>renameFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Rename</button><button type="button" disabled={!foldersReady||folderBusy} onClick={()=>removeFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Remove folder</button></div>}
         </div>)}</div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" disabled={folderBusy} onClick={()=>void loadFolders()} style={secondaryButtonStyle}>Refresh shared folders</button>{legacyFolders&&<button type="button" disabled={!foldersReady||folderBusy||loading} onClick={()=>void importLocalFolders()} style={secondaryButtonStyle}>Import browser folders</button>}</div>
         <p role="status" style={{fontSize:13,color:'#536278'}}>{folderNotice||'Drag a workout card to a folder, or use its folder selector.'}</p><input aria-label="Search saved workouts" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title, team or date" style={{...inputStyle,marginBottom:12}}/>
 
         {loading && <p>Loading workouts...</p>}
@@ -701,7 +731,7 @@ export default function AssignWorkoutPage() {
                   </div>
                 </div>
 
-                <label style={{...labelStyle,fontSize:13}}>Move to folder<select value={folderLinks[workout.id]||""} onChange={e=>moveWorkout(workout.id,e.target.value)} style={{...inputStyle,marginTop:4}}><option value="">Unfiled</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
+                <label style={{...labelStyle,fontSize:13}}>Move to folder<select disabled={!foldersReady||folderBusy} value={folderLinks[workout.id]||""} onChange={e=>moveWorkout(workout.id,e.target.value)} style={{...inputStyle,marginTop:4}}><option value="">Unfiled</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
                   {workout.workout_data?.exercises?.map((exercise, index) => (
                     <div key={index} style={exercisePreviewStyle}>
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>

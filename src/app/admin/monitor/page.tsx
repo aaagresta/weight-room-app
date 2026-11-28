@@ -177,7 +177,7 @@ export default function AdminMonitorPage() {
   const awaitingCount = playerCards.filter(card => !card.submitted && totalAssignedSets > 0 && card.completedSets >= totalAssignedSets).length
 
   return (
-    <div style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
+    <div style={{ padding: 'clamp(12px, 2vw, 24px)', backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
       <div
         style={{
           display: 'flex',
@@ -213,7 +213,7 @@ export default function AdminMonitorPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))',
           gap: 12,
           marginBottom: 20,
         }}
@@ -232,7 +232,7 @@ export default function AdminMonitorPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))',
             gap: 12,
             marginBottom: 12,
           }}
@@ -292,7 +292,7 @@ export default function AdminMonitorPage() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 8 }}>
               {workout.workout_data?.exercises?.map((exercise, index) => (
                 <div key={index} style={exercisePreviewStyle}>
                   <div style={{ fontWeight: 700 }}>{exercise.name}</div>
@@ -314,7 +314,7 @@ export default function AdminMonitorPage() {
         )}
 
         {!loading && playerCards.length > 0 && (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 235px), 1fr))', alignItems: 'start', gap: 10 }}>
             {playerCards.map((card) => (
               <div key={card.player.id} style={playerCardStyle}>
                 <div
@@ -327,7 +327,7 @@ export default function AdminMonitorPage() {
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 20, fontWeight: 700 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700 }}>
                       {card.player.first_name} {card.player.last_name}
                     </div>
                     <div style={{ color: '#536278' }}>
@@ -337,7 +337,8 @@ export default function AdminMonitorPage() {
 
                   <div
                     style={{
-                      padding: '8px 12px',
+                      padding: '4px 8px',
+                      fontSize: 11,
                       borderRadius: 999,
                       backgroundColor: card.submitted ? '#dcfce7' : card.hasStarted ? '#fef3c7' : '#e2e8f0',
                       color: '#14233c',
@@ -348,38 +349,12 @@ export default function AdminMonitorPage() {
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: 10,
-                    marginBottom: 14,
-                  }}
-                >
-                  <MiniStat label="Completed Sets" value={`${card.completedSets}/${totalAssignedSets}`} />
-                  <MiniStat label="Progress" value={`${card.completionPercent}%`} />
-                  <MiniStat label="Logs Entered" value={String(card.playerLogs.length)} />
-                </div>
-
-                <progress aria-label="Completed sets" value={card.completedSets} max={totalAssignedSets || 1} style={{width:"100%",height:12,accentColor:"#d6a62c",marginBottom:16}} />
-                <div style={{ marginBottom: 8, fontWeight: 700 }}>Latest Entries</div>
-
-                {card.latestEntries.length === 0 ? (
-                  <div style={{ color: '#536278' }}>No lift entries yet.</div>
-                ) : (
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    {card.latestEntries.map((log) => (
-                      <div key={log.id} style={entryRowStyle}>
-                        <div>
-                          <strong>{log.exercise}</strong> — Set {log.set_number}
-                        </div>
-                        <div>
-                          {log.weight ?? '—'} lbs × {log.reps_completed ?? '—'} reps
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:13,marginBottom:6}}><strong>{card.completedSets}/{totalAssignedSets} sets</strong><strong>{card.completionPercent}%</strong></div>
+                <progress aria-label="Completed sets" value={card.completedSets} max={totalAssignedSets || 1} style={{width:'100%',height:10,accentColor:'#d6a62c'}} />
+                <details style={{marginTop:8,fontSize:13}}>
+                  <summary style={{cursor:'pointer',fontWeight:700,padding:'6px 0'}}>Latest entries ({card.playerLogs.length})</summary>
+                  {card.latestEntries.length === 0 ? <p style={{color:'#536278'}}>No lift entries yet.</p> : card.latestEntries.map(log => <div key={log.id} style={{...entryRowStyle,padding:6,fontSize:12}}><strong>{log.exercise} · Set {log.set_number}</strong><span>{log.weight ?? '—'} lbs × {log.reps_completed ?? '—'}</span></div>)}
+                </details>
               </div>
             ))}
           </div>
@@ -417,8 +392,8 @@ const panelStyle: React.CSSProperties = {
 
 const statCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
+  borderRadius: 9,
+  padding: 12,
   backgroundColor: '#ffffff',
 }
 

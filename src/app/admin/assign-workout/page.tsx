@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
-import { measurementTypes, measurementType, readPreviewLibrary, type MeasurementType } from '@/lib/exercise-measurement'
+import { measurementTypes, measurementType, type MeasurementType } from '@/lib/exercise-measurement'
 
 type ExerciseOption = {
   id: string
@@ -235,8 +235,7 @@ export default function AssignWorkoutPage() {
     const currentExercises = exercisesResult.error ? [] : normalizeExerciseRows(exercisesResult.data as any[])
     const legacyExercises = legacyExercisesResult.error ? [] : normalizeExerciseRows(legacyExercisesResult.data as any[])
 
-    const local = readPreviewLibrary()
-    const merged = local === null ? [...currentExercises, ...legacyExercises] : [...normalizeExerciseRows(local), ...currentExercises.filter(ex=>!legacyExercises.some(old=>old.name.trim().toLowerCase()===ex.name.trim().toLowerCase()))]
+    const merged = [...legacyExercises, ...currentExercises]
     const uniqueMap = new Map<string, ExerciseOption>()
 
     merged.forEach((exercise) => {
@@ -377,7 +376,7 @@ export default function AssignWorkoutPage() {
     setMessage('')
 
     if (saving) return
-    if (readPreviewLibrary() !== null || exercises.some(ex=>ex.mode !== 'weighted' || ex.description.trim())) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
+    if (exercises.some(ex=>ex.mode !== 'weighted')) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
     if (!date) { setMessage('Error: Choose a workout date.'); return }
     if (exercises.some(ex => !ex.name.trim() || ex.sets.some(set => !set.targetReps.trim() || !Number.isInteger(Number(set.targetReps)) || Number(set.targetReps) <= 0 || (set.useMax && (!set.percent.trim() || !Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))))) { setMessage('Error: Every exercise needs valid reps and, for percentage sets, a percentage and max lift.'); return }
     if (new Set(exercises.map(ex => ex.name.trim().toLowerCase())).size !== exercises.length) { setMessage('Error: Use one exercise card per exercise to avoid duplicate set identifiers.'); return }

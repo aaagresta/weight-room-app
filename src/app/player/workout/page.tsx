@@ -355,7 +355,7 @@ export default function PlayerWorkoutPage() {
               color:
                 message.startsWith('Error') || message.startsWith('Could not')
                   ? '#a61b1b'
-                  : '#4ade80',
+                  : '#166534',
             }}
           >
             {message}
@@ -392,6 +392,7 @@ export default function PlayerWorkoutPage() {
 
             <progress aria-label="Workout progress" value={completedSetCount} max={totalSetCount || 1} style={{width:'100%',height:14,accentColor:'#d6a62c',marginBottom:16}} />
             {completedAt ? <div style={panelStyle}><h2>Workout logged</h2><p>All sets saved and workout submitted.</p><a href="/player/dashboard" style={dashboardLinkStyle}>Return to dashboard</a></div> : <>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',gap:16,alignItems:'start'}}>
               {orderedSets[activeIndex] && (() => {
                 const {exercise,set} = orderedSets[activeIndex]
                 const key = getSetKey(exercise,set.setNumber)
@@ -415,7 +416,8 @@ export default function PlayerWorkoutPage() {
                 </div>
               })()}
               <div style={panelStyle}><h2>Workout checklist</h2>{orderedSets.map(({exercise,set},i)=><button key={i} disabled={submitting} onClick={()=>setActiveIndex(i)} style={{...dashboardLinkStyle,display:'block',width:'100%',textAlign:'left',marginBottom:8,borderColor:i===activeIndex?'#d6a62c':'#cbd5e1'}}>{completedKeys.has(getSetKey(exercise,set.setNumber))?'✓':'○'} {exercise} · Set {set.setNumber}</button>)}</div>
-              <div style={submitBarStyle}><button onClick={submitWorkout} disabled={submitting || totalSetCount===0 || completedSetCount!==totalSetCount} style={{...submitWorkoutButtonStyle,opacity:totalSetCount>0 && completedSetCount===totalSetCount?1:.5}}>Finish & log workout</button><p style={{fontSize:13}}>Complete every set to submit your workout. Each saved set is already visible to your coaches.</p></div>
+              </div>
+              <div style={submitBarStyle}><button onClick={submitWorkout} disabled={submitting || totalSetCount===0 || completedSetCount!==totalSetCount} style={{...submitWorkoutButtonStyle,opacity:totalSetCount>0 && completedSetCount===totalSetCount?1:.5}}>Submit Workout</button><p style={{fontSize:13}}>Complete every set to submit your workout. Each saved set is already visible to your coaches.</p></div>
             </>}
           </>
         )}
@@ -432,7 +434,7 @@ const pageStyle: React.CSSProperties = {
 }
 
 const shellStyle: React.CSSProperties = {
-  maxWidth: 720,
+  maxWidth: 1280,
   margin: '0 auto',
 }
 

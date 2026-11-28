@@ -487,6 +487,8 @@ export default function PlayerDashboardPage() {
               My Workout
             </a>
 
+            <a href="/player/calendar" style={navLinkStyle}>Team Calendar</a>
+
             <a href="/player/upcoming-workouts" style={navLinkStyle}>
               Upcoming Workouts
             </a>

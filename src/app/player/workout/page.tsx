@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../../lib/supabase'
+import { safeExerciseVideoUrl } from '@/lib/exercise-video'
 
 type Athlete = {
   id: string
@@ -21,6 +22,7 @@ type WorkoutSet = {
 
 type WorkoutExercise = {
   name: string
+  videoUrl?: string | null
   sets: WorkoutSet[]
 }
 
@@ -256,7 +258,7 @@ export default function PlayerWorkoutPage() {
     return rounded
   }
 
-  const orderedSets = useMemo(() => (workout?.workout_data?.exercises || []).flatMap(ex => ex.sets.map(set => ({ exercise: ex.name, set }))), [workout])
+  const orderedSets = useMemo(() => (workout?.workout_data?.exercises || []).flatMap(ex => ex.sets.map(set => ({ exercise: ex.name, set, videoUrl: safeExerciseVideoUrl(ex.videoUrl) }))), [workout])
   const completedKeys = useMemo(() => new Set(logs.filter(l => l.weight !== null && l.reps_completed !== null).map(l => getSetKey(l.exercise,l.set_number))), [logs])
   const totalSetCount = orderedSets.length
   const completedSetCount = orderedSets.filter(({exercise,set}) => completedKeys.has(getSetKey(exercise,set.setNumber))).length
@@ -394,13 +396,14 @@ export default function PlayerWorkoutPage() {
             {completedAt ? <div style={panelStyle}><h2>Workout logged</h2><p>All sets saved and workout submitted.</p><a href="/player/dashboard" style={dashboardLinkStyle}>Return to dashboard</a></div> : <>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',gap:16,alignItems:'start'}}>
               {orderedSets[activeIndex] && (() => {
-                const {exercise,set} = orderedSets[activeIndex]
+                const {exercise,set,videoUrl} = orderedSets[activeIndex]
                 const key = getSetKey(exercise,set.setNumber)
                 const current = formState[key] || {weight:'',notes:'',reps:''}
                 const target = set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
                 return <div style={panelStyle}>
                   <p style={summaryLabelStyle}>Set {activeIndex+1} of {totalSetCount} · {completedKeys.has(key) ? 'Saved' : 'Not yet logged'}</p>
                   <h2 style={exerciseTitleStyle}>{exercise}</h2>
+                  {videoUrl && <a href={videoUrl} target="_blank" rel="noopener noreferrer" style={{...dashboardLinkStyle,display:'inline-block',backgroundColor:'#10233f',color:'#ffffff',fontWeight:700,marginBottom:8}}>▶ Watch Demonstration ↗</a>}
                   <p>Set {set.setNumber} · {set.targetReps} reps{set.useMax && set.percent !== null ? ' @ '+set.percent+'%' : ''}</p>
                   {target !== null && <p style={targetWeightStyle}>Target weight: {target} lbs</p>}
                   <div style={mobileFieldStackStyle}>

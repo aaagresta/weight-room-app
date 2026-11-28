@@ -59,11 +59,14 @@ type PlayerLiftMax = {
 
 export default function PlayerWorkoutPage() {
   const router = useRouter()
-  const today = new Date().toISOString().split('T')[0]
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState('')
+  const [completedAt, setCompletedAt] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const savingRef = React.useRef(false)
 
   const [athlete, setAthlete] = useState<Athlete | null>(null)
   const [workout, setWorkout] = useState<DailyWorkout | null>(null)
@@ -71,7 +74,7 @@ export default function PlayerWorkoutPage() {
   const [maxes, setMaxes] = useState<PlayerLiftMax[]>([])
 
   const [formState, setFormState] = useState<
-    Record<string, { weight: string; notes: string }>
+    Record<string, { weight: string; notes: string; reps: string }>
   >({})
 
   useEffect(() => {
@@ -99,7 +102,7 @@ export default function PlayerWorkoutPage() {
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role, athlete_id')
+      .select('role, athlete_id, approval_status')
       .eq('id', user.id)
       .single()
 
@@ -108,7 +111,7 @@ export default function PlayerWorkoutPage() {
       return
     }
 
-    if (profile.role !== 'athlete' && profile.role !== 'player') {
+    if (profile.approval_status !== 'approved' || profile.role !== 'player') {
       router.push('/login')
       return
     }
@@ -158,7 +161,7 @@ export default function PlayerWorkoutPage() {
 
     setWorkout(workoutData as DailyWorkout)
 
-    const [logsResult, maxesResult] = await Promise.all([
+    const [logsResult, maxesResult, completionResult] = await Promise.all([
       supabase
         .from('player_workout_logs')
         .select('*')
@@ -170,6 +173,7 @@ export default function PlayerWorkoutPage() {
         .from('player_lift_maxes')
         .select('*')
         .eq('athlete_id', athleteData.id),
+      supabase.from('player_workout_completions').select('completed_at').eq('athlete_id', athleteData.id).eq('workout_id', workoutData.id).maybeSingle(),
     ])
 
     if (logsResult.error) {
@@ -189,14 +193,19 @@ export default function PlayerWorkoutPage() {
 
     setLogs(savedLogs)
     setMaxes(savedMaxes)
+    setCompletedAt(completionResult.data?.completed_at ?? null)
+    const firstIncomplete = (workoutData.workout_data?.exercises || []).flatMap((ex: WorkoutExercise) => ex.sets.map(set => ({exercise: ex.name, set}))).findIndex(({exercise,set}: {exercise: string;set: WorkoutSet}) => !savedLogs.some(l => l.exercise === exercise && l.set_number === set.setNumber && l.weight !== null && l.reps_completed !== null))
+    setActiveIndex(firstIncomplete < 0 ? 0 : firstIncomplete)
+    if (completionResult.error) setMessage('Error loading final submission status: ' + completionResult.error.message)
 
-    const nextFormState: Record<string, { weight: string; notes: string }> = {}
+    const nextFormState: Record<string, { weight: string; notes: string; reps: string }> = {}
 
     savedLogs.forEach((log) => {
       const key = `${log.exercise}__${log.set_number}`
       nextFormState[key] = {
         weight: log.weight?.toString() || '',
         notes: log.notes || '',
+        reps: log.reps_completed?.toString() || '',
       }
     })
 
@@ -211,7 +220,7 @@ export default function PlayerWorkoutPage() {
   function updateSetField(
     exerciseName: string,
     setNumber: number,
-    field: 'weight' | 'notes',
+    field: 'weight' | 'notes' | 'reps',
     value: string
   ) {
     const key = getSetKey(exerciseName, setNumber)
@@ -221,6 +230,7 @@ export default function PlayerWorkoutPage() {
       [key]: {
         weight: prev[key]?.weight || '',
         notes: prev[key]?.notes || '',
+        reps: prev[key]?.reps || '',
         [field]: value,
       },
     }))
@@ -246,76 +256,59 @@ export default function PlayerWorkoutPage() {
     return rounded
   }
 
- async function submitWorkout() {
-  if (!athlete || !workout) return
+  const orderedSets = useMemo(() => (workout?.workout_data?.exercises || []).flatMap(ex => ex.sets.map(set => ({ exercise: ex.name, set }))), [workout])
+  const completedKeys = useMemo(() => new Set(logs.filter(l => l.weight !== null && l.reps_completed !== null).map(l => getSetKey(l.exercise,l.set_number))), [logs])
+  const totalSetCount = orderedSets.length
+  const completedSetCount = orderedSets.filter(({exercise,set}) => completedKeys.has(getSetKey(exercise,set.setNumber))).length
 
-  setSubmitting(true)
-  setMessage('')
-
-  const payload: any[] = []
-
-  for (const exercise of workout.workout_data?.exercises || []) {
-    for (const set of exercise.sets || []) {
-      const key = getSetKey(exercise.name, set.setNumber)
-      const current = formState[key] || { weight: '', notes: '' }
-
-      const calculatedTargetWeight = calculateTargetWeight(set.percent, set.maxLift)
-
-      const weightValue =
-        current.weight.trim() !== ''
-          ? Number(current.weight)
-          : calculatedTargetWeight !== null
-          ? calculatedTargetWeight
-          : null
-
-      const notesValue = current.notes.trim() || null
-
-      const hasAnyValue = weightValue !== null || notesValue !== null
-      if (!hasAnyValue) continue
-
-      payload.push({
-        athlete_id: athlete.id,
-        workout_id: workout.id,
-        workout_date: workout.workout_date,
-        exercise: exercise.name,
-        set_number: set.setNumber,
-        target_reps: set.targetReps,
-        reps_completed: set.targetReps,
-        weight: weightValue,
-        notes: notesValue,
-      })
+  async function saveSet(exercise: string, set: WorkoutSet) {
+    if (!athlete || !workout || savingRef.current || completedAt) return
+    const key = getSetKey(exercise,set.setNumber)
+    const current = formState[key] || {weight:'',notes:'',reps:''}
+    const target = set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
+    const weight = current.weight.trim() === '' ? target : Number(current.weight)
+    const reps = current.reps.trim() === '' ? set.targetReps : Number(current.reps)
+    if (weight === null || !Number.isFinite(weight) || weight < 0 || !Number.isInteger(reps) || reps < 0) {
+      setMessage('Error: enter a valid weight and rep count. Use 0 for bodyweight or zero completed reps.')
+      return
     }
+    savingRef.current = true
+    setSubmitting(true)
+    setMessage('')
+    try {
+      const {data,error} = await supabase.from('player_workout_logs').upsert({
+        athlete_id:athlete.id,workout_id:workout.id,workout_date:workout.workout_date,
+        exercise,set_number:set.setNumber,target_reps:set.targetReps,reps_completed:reps,
+        weight,notes:current.notes.trim() || null
+      },{onConflict:'athlete_id,workout_id,exercise,set_number'}).select('*').single()
+      if (error || !data) throw new Error(error?.message || 'No saved set returned')
+      const nextLogs = [...logs.filter(l => getSetKey(l.exercise,l.set_number) !== key),data as PlayerWorkoutLog]
+      setLogs(nextLogs)
+      setFormState(prev => ({...prev,[key]:{weight:String(weight),reps:String(reps),notes:current.notes}}))
+      const saved = new Set(nextLogs.filter(l => l.weight !== null && l.reps_completed !== null).map(l => getSetKey(l.exercise,l.set_number)))
+      const nextIndex = orderedSets.findIndex(({exercise,set},i) => i > activeIndex && !saved.has(getSetKey(exercise,set.setNumber)))
+      const firstIncomplete = orderedSets.findIndex(({exercise,set}) => !saved.has(getSetKey(exercise,set.setNumber)))
+      if (nextIndex >= 0 || firstIncomplete >= 0) setActiveIndex(nextIndex >= 0 ? nextIndex : firstIncomplete)
+      setMessage('Set saved. ' + (firstIncomplete < 0 ? 'All sets logged. Finish your workout below.' : 'Ready for the next set.'))
+    } catch (e) { setMessage('Error saving set: ' + (e instanceof Error ? e.message : String(e))) }
+    finally { savingRef.current=false; setSubmitting(false) }
   }
 
-  if (payload.length === 0) {
-    setMessage('Please enter at least one set before submitting.')
-    setSubmitting(false)
-    return
+  async function submitWorkout() {
+    if (!athlete || !workout || savingRef.current || completedAt || totalSetCount === 0 || completedSetCount !== totalSetCount) return
+    savingRef.current=true
+    setSubmitting(true)
+    setMessage('')
+    try {
+      const {error} = await supabase.from('player_workout_completions').upsert({athlete_id:athlete.id,workout_id:workout.id},{onConflict:'athlete_id,workout_id',ignoreDuplicates:true})
+      if (error) throw error
+      const {data,error:readError} = await supabase.from('player_workout_completions').select('completed_at').eq('athlete_id',athlete.id).eq('workout_id',workout.id).single()
+      if (readError || !data) throw readError || new Error('Unable to verify completion')
+      setCompletedAt(data.completed_at)
+      setMessage('Workout logged successfully!')
+    } catch (e) { setMessage('Error finishing workout: ' + (e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e))) }
+    finally {savingRef.current=false;setSubmitting(false)}
   }
-
-  const { error } = await supabase.from('player_workout_logs').upsert(payload, {
-    onConflict: 'athlete_id,workout_id,exercise,set_number',
-  })
-
-  if (error) {
-    setMessage(`Error submitting workout: ${error.message}`)
-    setSubmitting(false)
-    return
-  }
-
-  setMessage('Workout submitted successfully.')
-  await loadPlayerWorkout()
-  setSubmitting(false)
-}
-
-  const completedSetCount = useMemo(() => {
-    return logs.filter((log) => log.weight !== null || log.reps_completed !== null).length
-  }, [logs])
-
-  const totalSetCount = useMemo(() => {
-    if (!workout?.workout_data?.exercises) return 0
-    return workout.workout_data.exercises.reduce((sum, ex) => sum + ex.sets.length, 0)
-  }, [workout])
 
   if (loading) {
     return (
@@ -333,7 +326,7 @@ export default function PlayerWorkoutPage() {
             <h1 style={{ marginBottom: 8 }}>My Workout</h1>
 
             {athlete && (
-              <p style={{ color: '#a1a1aa', margin: 0 }}>
+              <p style={{ color: '#536278', margin: 0 }}>
                 {athlete.first_name} {athlete.last_name}
                 {athlete.team_level ? ` • ${athlete.team_level}` : ''}
               </p>
@@ -357,11 +350,11 @@ export default function PlayerWorkoutPage() {
               marginBottom: 16,
               padding: 12,
               borderRadius: 10,
-              backgroundColor: '#18181b',
+              backgroundColor: '#ffffff',
               border: '1px solid #3f3f46',
               color:
                 message.startsWith('Error') || message.startsWith('Could not')
-                  ? '#f87171'
+                  ? '#a61b1b'
                   : '#4ade80',
             }}
           >
@@ -372,7 +365,7 @@ export default function PlayerWorkoutPage() {
         {!workout ? (
           <div style={panelStyle}>
             <h2 style={{ marginTop: 0 }}>No Workout Assigned</h2>
-            <p style={{ color: '#d4d4d8' }}>
+            <p style={{ color: '#536278' }}>
               There is no workout assigned for your team today.
             </p>
           </div>
@@ -397,99 +390,33 @@ export default function PlayerWorkoutPage() {
               </div>
             </div>
 
-            <div style={panelStyle}>
-              <h2 style={{ marginTop: 0 }}>{workout.title}</h2>
-
-              <div style={{ display: 'grid', gap: 14 }}>
-                {workout.workout_data?.exercises?.map((exercise, exerciseIndex) => (
-                  <div key={exerciseIndex} style={exerciseCardStyle}>
-                    <div style={exerciseTitleStyle}>{exercise.name}</div>
-
-                    <div style={setListStyle}>
-                      {exercise.sets.map((set) => {
-                        const key = getSetKey(exercise.name, set.setNumber)
-                        const current = formState[key] || { weight: '', notes: '' }
-                        const calculatedWeight = calculateTargetWeight(set.percent, set.maxLift)
-
-                        return (
-                          <div key={set.setNumber} style={setCardStyle}>
-                            <div style={setHeaderStyle}>
-                              <div style={setNumberStyle}>Set {set.setNumber}</div>
-
-                              <div style={targetChipStyle}>
-                                {set.targetReps} reps
-                                {set.useMax && set.percent !== null ? ` @ ${set.percent}%` : ''}
-                              </div>
-                            </div>
-
-                            {set.useMax && (
-                              <div style={targetWeightStyle}>
-                                Target Weight:{' '}
-                                {calculatedWeight !== null
-                                  ? `${calculatedWeight} lbs`
-                                  : 'No max found'}
-                              </div>
-                            )}
-
-                            <div style={mobileFieldStackStyle}>
-                              <div>
-                                <label style={labelStyle}>Weight</label>
-                                <input
-                                  type="number"
-                                  placeholder={
-                                    calculatedWeight !== null
-                                      ? `${calculatedWeight}`
-                                      : 'Enter weight'
-                                  }
-                                  value={current.weight}
-                                  onChange={(e) =>
-                                    updateSetField(
-                                      exercise.name,
-                                      set.setNumber,
-                                      'weight',
-                                      e.target.value
-                                    )
-                                  }
-                                  style={inputStyle}
-                                />
-                              </div>
-
-                              <div>
-                                <label style={labelStyle}>Notes</label>
-                                <input
-                                  type="text"
-                                  placeholder="Optional notes"
-                                  value={current.notes}
-                                  onChange={(e) =>
-                                    updateSetField(
-                                      exercise.name,
-                                      set.setNumber,
-                                      'notes',
-                                      e.target.value
-                                    )
-                                  }
-                                  style={inputStyle}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
+            <progress aria-label="Workout progress" value={completedSetCount} max={totalSetCount || 1} style={{width:'100%',height:14,accentColor:'#d6a62c',marginBottom:16}} />
+            {completedAt ? <div style={panelStyle}><h2>Workout logged</h2><p>All sets saved and workout submitted.</p><a href="/player/dashboard" style={dashboardLinkStyle}>Return to dashboard</a></div> : <>
+              {orderedSets[activeIndex] && (() => {
+                const {exercise,set} = orderedSets[activeIndex]
+                const key = getSetKey(exercise,set.setNumber)
+                const current = formState[key] || {weight:'',notes:'',reps:''}
+                const target = set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
+                return <div style={panelStyle}>
+                  <p style={summaryLabelStyle}>Set {activeIndex+1} of {totalSetCount} · {completedKeys.has(key) ? 'Saved' : 'Not yet logged'}</p>
+                  <h2 style={exerciseTitleStyle}>{exercise}</h2>
+                  <p>Set {set.setNumber} · {set.targetReps} reps{set.useMax && set.percent !== null ? ' @ '+set.percent+'%' : ''}</p>
+                  {target !== null && <p style={targetWeightStyle}>Target weight: {target} lbs</p>}
+                  <div style={mobileFieldStackStyle}>
+                    <label style={labelStyle}>Weight (lbs)<input type="number" inputMode="decimal" min="0" step="any" disabled={submitting} value={current.weight} placeholder={target === null ? 'Enter weight' : String(target)} onChange={e=>updateSetField(exercise,set.setNumber,'weight',e.target.value)} style={inputStyle}/></label>
+                    <label style={labelStyle}>Reps completed<input type="number" inputMode="numeric" min="0" step="1" disabled={submitting} value={current.reps} placeholder={String(set.targetReps)} onChange={e=>updateSetField(exercise,set.setNumber,'reps',e.target.value)} style={inputStyle}/></label>
+                    <label style={labelStyle}>Notes (optional)<input disabled={submitting} value={current.notes} onChange={e=>updateSetField(exercise,set.setNumber,'notes',e.target.value)} style={inputStyle}/></label>
+                    <button disabled={submitting} onClick={()=>saveSet(exercise,set)} style={submitWorkoutButtonStyle}>{submitting ? 'Saving…' : completedKeys.has(key) ? 'Update set & continue' : 'Complete set & continue'}</button>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div style={submitBarStyle}>
-              <button
-                onClick={submitWorkout}
-                disabled={submitting}
-                style={submitWorkoutButtonStyle}
-              >
-                {submitting ? 'Submitting...' : 'Submit Workout'}
-              </button>
-            </div>
+                  <div style={{display:'flex',justifyContent:'space-between',marginTop:16,gap:8}}>
+                    <button style={dashboardLinkStyle} disabled={submitting || activeIndex===0} onClick={()=>setActiveIndex(i=>i-1)}>Previous set</button>
+                    <button style={dashboardLinkStyle} disabled={submitting || activeIndex>=totalSetCount-1} onClick={()=>setActiveIndex(i=>i+1)}>Next set</button>
+                  </div>
+                </div>
+              })()}
+              <div style={panelStyle}><h2>Workout checklist</h2>{orderedSets.map(({exercise,set},i)=><button key={i} disabled={submitting} onClick={()=>setActiveIndex(i)} style={{...dashboardLinkStyle,display:'block',width:'100%',textAlign:'left',marginBottom:8,borderColor:i===activeIndex?'#d6a62c':'#cbd5e1'}}>{completedKeys.has(getSetKey(exercise,set.setNumber))?'✓':'○'} {exercise} · Set {set.setNumber}</button>)}</div>
+              <div style={submitBarStyle}><button onClick={submitWorkout} disabled={submitting || totalSetCount===0 || completedSetCount!==totalSetCount} style={{...submitWorkoutButtonStyle,opacity:totalSetCount>0 && completedSetCount===totalSetCount?1:.5}}>Finish & log workout</button><p style={{fontSize:13}}>Complete every set to submit your workout. Each saved set is already visible to your coaches.</p></div>
+            </>}
           </>
         )}
       </div>
@@ -499,9 +426,9 @@ export default function PlayerWorkoutPage() {
 
 const pageStyle: React.CSSProperties = {
   padding: 16,
-  backgroundColor: '#000000',
+  backgroundColor: '#f3f5f8',
   minHeight: '100vh',
-  color: '#ffffff',
+  color: '#14233c',
 }
 
 const shellStyle: React.CSSProperties = {
@@ -523,7 +450,7 @@ const panelStyle: React.CSSProperties = {
   borderRadius: 12,
   padding: 14,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const summaryBarStyle: React.CSSProperties = {
@@ -537,12 +464,12 @@ const summaryItemStyle: React.CSSProperties = {
   border: '1px solid #3f3f46',
   borderRadius: 10,
   padding: 10,
-  backgroundColor: '#111827',
+  backgroundColor: '#ffffff',
   minWidth: 0,
 }
 
 const summaryLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 11,
   marginBottom: 6,
   textTransform: 'uppercase',
@@ -550,7 +477,7 @@ const summaryLabelStyle: React.CSSProperties = {
 }
 
 const summaryValueStyle: React.CSSProperties = {
-  color: '#ffffff',
+  color: '#14233c',
   fontSize: 14,
   fontWeight: 700,
   lineHeight: 1.2,
@@ -561,7 +488,7 @@ const exerciseCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 12,
   padding: 14,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const exerciseTitleStyle: React.CSSProperties = {
@@ -579,7 +506,7 @@ const setCardStyle: React.CSSProperties = {
   border: '1px solid #3f3f46',
   borderRadius: 10,
   padding: 12,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const setHeaderStyle: React.CSSProperties = {
@@ -600,14 +527,14 @@ const targetChipStyle: React.CSSProperties = {
   display: 'inline-block',
   padding: '6px 10px',
   borderRadius: 999,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
   border: '1px solid #52525b',
-  color: '#d4d4d8',
+  color: '#536278',
   fontSize: 13,
 }
 
 const targetWeightStyle: React.CSSProperties = {
-  color: '#93c5fd',
+  color: '#70551a',
   fontSize: 14,
   marginBottom: 10,
 }
@@ -620,7 +547,7 @@ const mobileFieldStackStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
   fontSize: 13,
 }
 
@@ -629,8 +556,8 @@ const inputStyle: React.CSSProperties = {
   padding: 10,
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   boxSizing: 'border-box',
 }
 
@@ -644,8 +571,8 @@ const submitWorkoutButtonStyle: React.CSSProperties = {
   padding: '14px 16px',
   borderRadius: 12,
   border: '1px solid #166534',
-  backgroundColor: '#166534',
-  color: '#ffffff',
+  backgroundColor: '#d6a62c',
+  color: '#14233c',
   cursor: 'pointer',
   fontWeight: 700,
   fontSize: 16,
@@ -655,8 +582,8 @@ const dashboardLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }
 
@@ -664,7 +591,7 @@ const logoutButtonStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
   border: '1px solid #991b1b',
-  backgroundColor: '#991b1b',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   cursor: 'pointer',
 }

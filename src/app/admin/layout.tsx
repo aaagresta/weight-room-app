@@ -55,7 +55,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
 
     return (
-      <main style={{ maxWidth: 1000, margin: "30px auto", padding: 16 }}>
+      <main style={{ width: "100%", maxWidth: 1920, boxSizing: "border-box", margin: "16px auto", padding: "clamp(12px, 2vw, 28px)" }}>
         {error ? <div style={{ color: "crimson" }}>{error}</div> : <div>Checking admin access…</div>}
       </main>
     );
@@ -79,7 +79,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <main style={{ maxWidth: 1000, margin: "30px auto", padding: 16 }}>
+    <main style={{ width: "100%", maxWidth: 1920, boxSizing: "border-box", margin: "16px auto", padding: "clamp(12px, 2vw, 28px)" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div style={{ opacity: 0.75, fontSize: 17 }}>Admin Dashboard</div>

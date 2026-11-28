@@ -41,7 +41,7 @@ type PlayerWorkoutLog = {
 }
 
 export default function AdminMonitorPage() {
-  const today = new Date().toISOString().split('T')[0]
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
   const [selectedDate, setSelectedDate] = useState(today)
   const [teamFilter, setTeamFilter] = useState('Varsity')
@@ -49,6 +49,8 @@ export default function AdminMonitorPage() {
   const [players, setPlayers] = useState<Athlete[]>([])
   const [workout, setWorkout] = useState<DailyWorkout | null>(null)
   const [logs, setLogs] = useState<PlayerWorkoutLog[]>([])
+  const [submittedIds, setSubmittedIds] = useState<string[]>([])
+  const [completionAvailable, setCompletionAvailable] = useState(false)
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
 
@@ -67,6 +69,7 @@ export default function AdminMonitorPage() {
   async function loadMonitorData(showLoading = true) {
     if (showLoading) setLoading(true)
     setMessage('')
+    if (showLoading) { setSubmittedIds([]); setCompletionAvailable(false) }
 
     const [playersResult, workoutResult] = await Promise.all([
       supabase
@@ -129,6 +132,10 @@ export default function AdminMonitorPage() {
     }
 
     setLogs((logsData as PlayerWorkoutLog[]) || [])
+    const completionResult = await supabase.from('player_workout_completions').select('athlete_id').eq('workout_id', foundWorkout.id)
+    setSubmittedIds((completionResult.data || []).map(row => String(row.athlete_id)))
+    setCompletionAvailable(!completionResult.error)
+    if (completionResult.error) setMessage('Final submission status unavailable. Individual set progress is still shown.')
 
     if (showLoading) setLoading(false)
   }
@@ -143,7 +150,7 @@ export default function AdminMonitorPage() {
       const playerLogs = logs.filter((log) => log.athlete_id === player.id)
 
       const uniqueCompletedSets = new Set(
-        playerLogs.map((log) => `${log.exercise}__${log.set_number}`)
+        playerLogs.filter(log => log.weight !== null && log.reps_completed !== null && workout?.workout_data?.exercises?.some(ex => ex.name === log.exercise && ex.sets.some(set => set.setNumber === log.set_number))).map((log) => `${log.exercise}__${log.set_number}`)
       )
 
       const latestEntries = playerLogs.slice(0, 5)
@@ -160,17 +167,17 @@ export default function AdminMonitorPage() {
         completionPercent,
         latestEntries,
         hasStarted: uniqueCompletedSets.size > 0,
+        submitted: submittedIds.includes(player.id),
       }
     })
-  }, [players, logs, totalAssignedSets])
+  }, [players, logs, totalAssignedSets, workout, submittedIds])
 
   const startedCount = playerCards.filter((card) => card.hasStarted).length
-  const completedCount = playerCards.filter(
-    (card) => totalAssignedSets > 0 && card.completedSets >= totalAssignedSets
-  ).length
+  const completedCount = playerCards.filter(card => card.submitted).length
+  const awaitingCount = playerCards.filter(card => !card.submitted && totalAssignedSets > 0 && card.completedSets >= totalAssignedSets).length
 
   return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
+    <div style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
       <div
         style={{
           display: 'flex',
@@ -183,8 +190,8 @@ export default function AdminMonitorPage() {
       >
         <div>
           <h1 style={{ marginBottom: 8 }}>Coach Live Workout Monitor</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
-            Track athlete workout submissions in real time.
+          <p style={{ color: '#536278', margin: 0 }}>
+            Track saved sets and final workout submissions. Refreshes every five seconds.
           </p>
         </div>
 
@@ -194,8 +201,8 @@ export default function AdminMonitorPage() {
             padding: '10px 14px',
             borderRadius: 10,
             border: '1px solid #52525b',
-            backgroundColor: '#18181b',
-            color: '#ffffff',
+            backgroundColor: '#ffffff',
+            color: '#14233c',
             textDecoration: 'none',
           }}
         >
@@ -214,7 +221,8 @@ export default function AdminMonitorPage() {
         <StatCard label="Team" value={teamFilter} />
         <StatCard label="Players" value={String(players.length)} />
         <StatCard label="Started" value={String(startedCount)} />
-        <StatCard label="Completed" value={String(completedCount)} />
+        <StatCard label="Submitted" value={completionAvailable ? String(completedCount) : "—"} />
+        <StatCard label="All sets logged, awaiting submission" value={completionAvailable ? String(awaitingCount) : "—"} />
         <StatCard label="Assigned Sets" value={String(totalAssignedSets)} />
       </div>
 
@@ -258,7 +266,7 @@ export default function AdminMonitorPage() {
         </button>
 
         {message && (
-          <p style={{ marginTop: 12, color: '#f87171' }}>
+          <p style={{ marginTop: 12, color: '#a61b1b' }}>
             {message}
           </p>
         )}
@@ -270,7 +278,7 @@ export default function AdminMonitorPage() {
         {loading && <p>Loading...</p>}
 
         {!loading && !workout && (
-          <p style={{ color: '#d4d4d8' }}>
+          <p style={{ color: '#536278' }}>
             No workout assigned for {teamFilter} on {selectedDate}.
           </p>
         )}
@@ -279,7 +287,7 @@ export default function AdminMonitorPage() {
           <>
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 22, fontWeight: 700 }}>{workout.title}</div>
-              <div style={{ color: '#a1a1aa' }}>
+              <div style={{ color: '#536278' }}>
                 {workout.team_level} • {workout.workout_date}
               </div>
             </div>
@@ -288,7 +296,7 @@ export default function AdminMonitorPage() {
               {workout.workout_data?.exercises?.map((exercise, index) => (
                 <div key={index} style={exercisePreviewStyle}>
                   <div style={{ fontWeight: 700 }}>{exercise.name}</div>
-                  <div style={{ color: '#d4d4d8' }}>
+                  <div style={{ color: '#536278' }}>
                     {exercise.sets.map((set) => set.targetReps).join(' / ')} reps
                   </div>
                 </div>
@@ -302,7 +310,7 @@ export default function AdminMonitorPage() {
         <h2 style={{ marginTop: 0 }}>Player Progress</h2>
 
         {!loading && playerCards.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No players found.</p>
+          <p style={{ color: '#536278' }}>No players found.</p>
         )}
 
         {!loading && playerCards.length > 0 && (
@@ -322,7 +330,7 @@ export default function AdminMonitorPage() {
                     <div style={{ fontSize: 20, fontWeight: 700 }}>
                       {card.player.first_name} {card.player.last_name}
                     </div>
-                    <div style={{ color: '#a1a1aa' }}>
+                    <div style={{ color: '#536278' }}>
                       {card.player.team_level || 'No team'}
                     </div>
                   </div>
@@ -331,11 +339,12 @@ export default function AdminMonitorPage() {
                     style={{
                       padding: '8px 12px',
                       borderRadius: 999,
-                      backgroundColor: card.hasStarted ? '#166534' : '#3f3f46',
+                      backgroundColor: card.submitted ? '#dcfce7' : card.hasStarted ? '#fef3c7' : '#e2e8f0',
+                      color: '#14233c',
                       fontWeight: 700,
                     }}
                   >
-                    {card.hasStarted ? 'Started' : 'Not Started'}
+                    {!workout ? 'No workout' : card.submitted ? 'Submitted' : totalAssignedSets > 0 && card.completedSets >= totalAssignedSets ? (completionAvailable ? 'Awaiting submission' : 'All sets logged') : card.hasStarted ? 'In progress' : 'Not started'}
                   </div>
                 </div>
 
@@ -352,10 +361,11 @@ export default function AdminMonitorPage() {
                   <MiniStat label="Logs Entered" value={String(card.playerLogs.length)} />
                 </div>
 
+                <progress aria-label="Completed sets" value={card.completedSets} max={totalAssignedSets || 1} style={{width:"100%",height:12,accentColor:"#d6a62c",marginBottom:16}} />
                 <div style={{ marginBottom: 8, fontWeight: 700 }}>Latest Entries</div>
 
                 {card.latestEntries.length === 0 ? (
-                  <div style={{ color: '#d4d4d8' }}>No lift entries yet.</div>
+                  <div style={{ color: '#536278' }}>No lift entries yet.</div>
                 ) : (
                   <div style={{ display: 'grid', gap: 8 }}>
                     {card.latestEntries.map((log) => (
@@ -391,7 +401,7 @@ function StatCard({ label, value }: { label: string; value: string }) {
 function MiniStat({ label, value }: { label: string; value: string }) {
   return (
     <div style={miniStatStyle}>
-      <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 4 }}>{label}</div>
+      <div style={{ color: '#536278', fontSize: 12, marginBottom: 4 }}>{label}</div>
       <div style={{ fontWeight: 700 }}>{value}</div>
     </div>
   )
@@ -402,24 +412,24 @@ const panelStyle: React.CSSProperties = {
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const statCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const statLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 14,
   marginBottom: 8,
 }
 
 const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
+  color: '#14233c',
   fontSize: 24,
   fontWeight: 700,
 }
@@ -428,21 +438,21 @@ const miniStatStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 10,
   padding: 12,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const playerCardStyle: React.CSSProperties = {
   border: '1px solid #52525b',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const exercisePreviewStyle: React.CSSProperties = {
   border: '1px solid #3f3f46',
   borderRadius: 10,
   padding: 12,
-  backgroundColor: '#27272a',
+  backgroundColor: '#ffffff',
 }
 
 const entryRowStyle: React.CSSProperties = {
@@ -453,13 +463,13 @@ const entryRowStyle: React.CSSProperties = {
   border: '1px solid #3f3f46',
   borderRadius: 10,
   padding: 10,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
@@ -467,15 +477,15 @@ const inputStyle: React.CSSProperties = {
   padding: 12,
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
 }
 
 const buttonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
   border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   cursor: 'pointer',
 }

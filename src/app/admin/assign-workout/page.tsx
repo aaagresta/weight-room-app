@@ -3,12 +3,15 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
+import { measurementTypes, measurementType, readPreviewLibrary, type MeasurementType } from '@/lib/exercise-measurement'
 
 type ExerciseOption = {
   id: string
   name: string
   category: string | null
   videoUrl: string | null
+  description: string
+  mode: MeasurementType
 }
 
 type WorkoutSet = {
@@ -24,6 +27,8 @@ type WorkoutExercise = {
   id: string
   name: string
   videoUrl: string
+  description: string
+  mode: MeasurementType
   sets: WorkoutSet[]
 }
 
@@ -38,6 +43,8 @@ type SavedWorkoutSet = {
 type SavedWorkoutExercise = {
   name: string
   videoUrl?: string | null
+  description?: string
+  mode?: MeasurementType
   sets: SavedWorkoutSet[]
 }
 
@@ -76,6 +83,8 @@ function makeExercise(): WorkoutExercise {
     id: crypto.randomUUID(),
     name: '',
     videoUrl: '',
+    description: '',
+    mode: 'weighted',
     sets: [makeSet(1)],
   }
 }
@@ -87,6 +96,8 @@ function normalizeExerciseRows(rows: any[] | null | undefined): ExerciseOption[]
       name: row.name || row.exercise_name || row.title || 'Unnamed Exercise',
       category: row.category || row.type || null,
       videoUrl: safeExerciseVideoUrl(row.video_url),
+      description: row.description ?? row.cues ?? '',
+      mode: measurementType(row.measurement_type,row.default_unit),
     }))
     .filter((row) => row.name && row.name !== 'Unnamed Exercise')
 }
@@ -195,7 +206,8 @@ export default function AssignWorkoutPage() {
     const currentExercises = exercisesResult.error ? [] : normalizeExerciseRows(exercisesResult.data as any[])
     const legacyExercises = legacyExercisesResult.error ? [] : normalizeExerciseRows(legacyExercisesResult.data as any[])
 
-    const merged = [...currentExercises, ...legacyExercises]
+    const local = readPreviewLibrary()
+    const merged = local === null ? [...currentExercises, ...legacyExercises] : [...normalizeExerciseRows(local), ...currentExercises.filter(ex=>!legacyExercises.some(old=>old.name.trim().toLowerCase()===ex.name.trim().toLowerCase()))]
     const uniqueMap = new Map<string, ExerciseOption>()
 
     merged.forEach((exercise) => {
@@ -245,7 +257,7 @@ export default function AssignWorkoutPage() {
   function updateExerciseName(exerciseId: string, value: string) {
     setExercises((prev) =>
       prev.map((exercise) =>
-        exercise.id === exerciseId ? { ...exercise, name: value, videoUrl: exercise.name === value ? exercise.videoUrl : (exerciseOptions.find(option => option.name === value)?.videoUrl || '') } : exercise
+        exercise.id === exerciseId && exercise.name !== value ? { ...exercise, name: value, videoUrl: exerciseOptions.find(option => option.name === value)?.videoUrl || '', description: exerciseOptions.find(option => option.name === value)?.description || '', mode: exerciseOptions.find(option => option.name === value)?.mode || 'weighted', sets: [makeSet(1)] } : exercise
       )
     )
   }
@@ -312,6 +324,8 @@ export default function AssignWorkoutPage() {
       workout.workout_data?.exercises?.map((exercise, exerciseIndex) => ({
         id: `exercise-${exerciseIndex}-${crypto.randomUUID()}`,
         name: exercise.name,
+        mode: measurementType(exercise.mode),
+        description: exercise.description ?? exerciseOptions.find(option => option.name === exercise.name)?.description ?? '',
         videoUrl: exercise.videoUrl ?? exerciseOptions.find(option => option.name === exercise.name)?.videoUrl ?? '',
         sets:
           exercise.sets?.map((set, setIndex) => ({
@@ -334,6 +348,7 @@ export default function AssignWorkoutPage() {
     setMessage('')
 
     if (saving) return
+    if (readPreviewLibrary() !== null || exercises.some(ex=>ex.mode !== 'weighted' || ex.description.trim())) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
     if (!date) { setMessage('Error: Choose a workout date.'); return }
     if (exercises.some(ex => !ex.name.trim() || ex.sets.some(set => !set.targetReps.trim() || !Number.isInteger(Number(set.targetReps)) || Number(set.targetReps) <= 0 || (set.useMax && (!set.percent.trim() || !Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))))) { setMessage('Error: Every exercise needs valid reps and, for percentage sets, a percentage and max lift.'); return }
     if (new Set(exercises.map(ex => ex.name.trim().toLowerCase())).size !== exercises.length) { setMessage('Error: Use one exercise card per exercise to avoid duplicate set identifiers.'); return }
@@ -346,6 +361,8 @@ export default function AssignWorkoutPage() {
     const cleanedExercises = exercises
       .map((exercise) => ({
         name: exercise.name.trim(),
+        description: exercise.description.trim(),
+        mode: exercise.mode,
         videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
         sets: exercise.sets
           .filter((set) => set.targetReps.trim() !== '')
@@ -544,6 +561,8 @@ export default function AssignWorkoutPage() {
                   </button>
                 </div>
 
+                <label style={labelStyle}>Measurement type<select style={inputStyle} value={exercise.mode} onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,mode:measurementType(e.target.value),sets:[makeSet(1)]}:ex))}>{Object.entries(measurementTypes).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>
+                <label style={labelStyle}>Coaching instructions<textarea style={inputStyle} value={exercise.description} onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,description:e.target.value}:ex))}/></label>
                 <label style={labelStyle}>Exercise demonstration video (optional)<input type="url" value={exercise.videoUrl} placeholder="https://www.youtube.com/watch?v=…" onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,videoUrl:e.target.value}:ex))} style={{...inputStyle,marginTop:4}}/></label>
                 {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{...assignLinkStyle,padding:'6px 10px',marginBottom:10}}>Preview video ↗</a>}
                 <div style={{ display: 'grid', gap: 10 }}>
@@ -572,11 +591,12 @@ export default function AssignWorkoutPage() {
                           onChange={(e) =>
                             updateSetField(exercise.id, set.id, 'targetReps', e.target.value)
                           }
-                          placeholder="Target reps"
+                          aria-label={exercise.mode==='timed'||exercise.mode==='duration'?'Seconds':exercise.mode==='distance'?'Yards':'Target reps'}
+                          placeholder={exercise.mode==='timed'||exercise.mode==='duration'?'Seconds':exercise.mode==='distance'?'Yards':'Target reps'}
                           style={inputStyle}
                         />
 
-                        <input
+                        {exercise.mode==='weighted' && <><input
                           value={set.percent}
                           onChange={(e) =>
                             updateSetField(exercise.id, set.id, 'percent', e.target.value)
@@ -612,6 +632,7 @@ export default function AssignWorkoutPage() {
                           ))}
                         </select>
 
+                        </>}
                         <button
                           type="button"
                           onClick={() => removeSet(exercise.id, set.id)}
@@ -625,7 +646,7 @@ export default function AssignWorkoutPage() {
                 </div>
 
                 <div style={{ marginTop: 12 }}>
-                  <button type="button" onClick={() => addSet(exercise.id)} style={buttonStyle}>
+                  <button type="button" disabled={exercise.mode==='duration'} onClick={() => addSet(exercise.id)} style={buttonStyle}>
                     Add Set
                   </button>
                 </div>
@@ -638,6 +659,7 @@ export default function AssignWorkoutPage() {
               Add Exercise
             </button>
 
+            <button type="button" style={buttonStyle} onClick={()=>{if(exercises.some(ex=>!ex.name.trim()||ex.sets.some(set=>!Number.isInteger(Number(set.targetReps))||Number(set.targetReps)<=0))){setMessage('Error: Select exercises and enter a positive whole-number target for every set.');return}try{localStorage.setItem('eagle-mixed-workout-demo-v1',JSON.stringify(exercises.map(ex=>({name:ex.name,mode:ex.mode,description:ex.description,videoUrl:safeExerciseVideoUrl(ex.videoUrl),sets:ex.sets.map(set=>({target:Number(set.targetReps)}))}))));window.location.assign('/workout-demo')}catch{setMessage('Error saving local test draft.')}}}>Test draft (no live data)</button>
             <button type="submit" disabled={saving} style={{...buttonStyle,backgroundColor:"#eab83e",color:"#10233f"}}>
               {editingWorkoutId ? 'Save Changes' : 'Save Workout'}
             </button>

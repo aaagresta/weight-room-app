@@ -1,48 +1,65 @@
 'use client'
-import { useState } from 'react'
-
-const sets = [
- {name:'Bench Press',set:1,reps:5,target:135},
- {name:'Bench Press',set:2,reps:5,target:145},
- {name:'Back Squat',set:1,reps:5,target:185},
- {name:'Back Squat',set:2,reps:5,target:195},
+import {useEffect,useState} from 'react'
+import {measurementType,measurementTypes,type MeasurementType} from '@/lib/exercise-measurement'
+import {safeExerciseVideoUrl} from '@/lib/exercise-video'
+type Step={name:string;mode:MeasurementType;description:string;videoUrl:string|null;set:number;target:number;weight?:number}
+type Entry={actual:string;weight:string}
+const sample:Step[]=[
+ {name:'Bench Press',mode:'weighted',description:'Use controlled repetitions and a spotter.',videoUrl:null,set:1,target:5,weight:135},
+ {name:'Bench Press',mode:'weighted',description:'Use controlled repetitions and a spotter.',videoUrl:null,set:2,target:5,weight:145},
+ {name:'Plank',mode:'timed',description:'Keep a straight line from shoulders to heels.',videoUrl:null,set:1,target:30},
+ {name:'Plank',mode:'timed',description:'Keep a straight line from shoulders to heels.',videoUrl:null,set:2,target:30},
+ {name:'Stationary Bike',mode:'duration',description:'Maintain a steady pace.',videoUrl:null,set:1,target:60},
+ {name:'Sprint',mode:'distance',description:'Accelerate smoothly.',videoUrl:null,set:1,target:40},
+ {name:'Push-ups',mode:'reps',description:'Keep your core tight.',videoUrl:null,set:1,target:10},
 ]
+const timed=(x:Step)=>x.mode==='timed'||x.mode==='duration'
+const unit=(x:Step)=>timed(x)?'seconds':x.mode==='distance'?'yards':'reps'
+const fmt=(s:number)=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
 export default function WorkoutDemo(){
+ const [steps,setSteps]=useState(sample)
  const [index,setIndex]=useState(0)
- const [entries,setEntries]=useState<Record<number,{weight:string,reps:string}>>({})
- const [saved,setSaved]=useState<Record<number,{weight:string,reps:string}>>({})
+ const [entries,setEntries]=useState<Record<number,Entry>>({})
+ const [saved,setSaved]=useState<Record<number,Entry>>({})
  const [submitted,setSubmitted]=useState(false)
- const item=sets[index]
- const entry=entries[index]||{weight:String(item.target),reps:String(item.reps)}
+ const [ready,setReady]=useState(false)
+ const [custom,setCustom]=useState(false)
+ const [left,setLeft]=useState(sample[0].target)
+ const [deadline,setDeadline]=useState<number|null>(null)
+ const [timerStarted,setTimerStarted]=useState(false)
+ useEffect(()=>{
+  try{const raw=localStorage.getItem('eagle-mixed-workout-demo-v1');if(raw){const data=JSON.parse(raw);if(Array.isArray(data)){const next:Step[]=data.flatMap(ex=>Array.isArray(ex.sets)&&typeof ex.name==='string'?ex.sets.map((s:{target:number;weight?:number},i:number)=>({name:ex.name,mode:measurementType(ex.mode),description:typeof ex.description==='string'?ex.description:'',videoUrl:safeExerciseVideoUrl(ex.videoUrl),set:i+1,target:Number(s.target),weight:s.weight})):[]).filter((s:Step)=>Number.isInteger(s.target)&&s.target>0);if(next.length){setSteps(next);setLeft(next[0].target);setCustom(true)}}}}catch{}
+  setReady(true)
+ },[])
+ const item=steps[index]
+ const entry=entries[index]||{actual:timed(item)?'':String(item.target),weight:item.weight===undefined?'':String(item.weight)}
  const count=Object.keys(saved).length
- const valid=entry.weight.trim()!==''&&entry.reps.trim()!==''&&Number.isFinite(Number(entry.weight))&&Number(entry.weight)>=0&&Number.isInteger(Number(entry.reps))&&Number(entry.reps)>=0
- function save(){
-  if(!valid||submitted)return
-  const next={...saved,[index]:entry};setSaved(next)
-  const upcoming=sets.findIndex((_,i)=>i>index&&!next[i])
-  const remaining=sets.findIndex((_,i)=>!next[i])
-  if(upcoming>=0||remaining>=0)setIndex(upcoming>=0?upcoming:remaining)
- }
+ useEffect(()=>{setDeadline(null);setLeft(item.target);setTimerStarted(false)},[index,item.target])
+ useEffect(()=>{if(deadline===null)return;function tick(){const remain=Math.max(0,Math.ceil((deadline!-Date.now())/1000));setLeft(remain);if(remain===0)setDeadline(null)}tick();const handle=window.setInterval(tick,200);return()=>window.clearInterval(handle)},[deadline])
+ const valid=entry.actual.trim()!==''&&Number.isFinite(Number(entry.actual))&&Number(entry.actual)>=0&&Number.isInteger(Number(entry.actual))&&(item.mode!=='weighted'||(entry.weight.trim()!==''&&Number.isFinite(Number(entry.weight))&&Number(entry.weight)>=0))
+ function update(patch:Partial<Entry>){setEntries(prev=>({...prev,[index]:{...entry,...patch}}))}
+ function save(){if(!valid||submitted)return;setDeadline(null);const next={...saved,[index]:entry};setSaved(next);const upcoming=steps.findIndex((_,i)=>i>index&&!next[i]);const remaining=steps.findIndex((_,i)=>!next[i]);if(upcoming>=0||remaining>=0)setIndex(upcoming>=0?upcoming:remaining)}
+ function restart(useSample=false){setSubmitted(false);setSaved({});setEntries({});setIndex(0);setDeadline(null);setTimerStarted(false);if(useSample){localStorage.removeItem('eagle-mixed-workout-demo-v1');setSteps(sample);setCustom(false);setLeft(sample[0].target)}else setLeft(steps[0].target)}
+ if(!ready)return <p>Loading demo…</p>
  return <main style={{minHeight:'100vh',background:'#f3f5f8',color:'#14233c',fontFamily:'Arial,sans-serif'}}>
  <header style={{background:'#10233f',color:'white',borderBottom:'4px solid #eab83e',padding:'18px 24px',fontWeight:800}}>VCS <span style={{color:'#eab83e'}}>EAGLE STRENGTH</span></header>
  <div style={{maxWidth:1280,margin:'auto',padding:20}}>
- <p style={{fontSize:12,fontWeight:700,color:'#536278'}}>INTERACTIVE DEMO · SAMPLE DATA ONLY</p>
- <h1 style={{fontSize:30,marginBottom:4}}>My Workout</h1><p>Varsity · Offseason Strength</p>
- <section style={card}><strong>{count} of {sets.length} sets saved</strong><progress value={count} max={sets.length} style={{width:'100%',accentColor:'#d6a62c',marginTop:10}}/></section>
- {submitted?<section style={card}><h2>✓ Workout submitted</h2><p>All four sample sets have been logged. No real player data was changed.</p><button style={primary} onClick={()=>{setSubmitted(false);setSaved({});setEntries({});setIndex(0)}}>Restart demo</button></section>:<>
+ <p style={{fontSize:12,fontWeight:700,color:'#536278'}}>INTERACTIVE DEMO · NO LIVE DATA</p>
+ <h1>My Workout</h1><p>{custom?'Your local builder test draft':'Sample mixed workout'}</p><a href="/admin/assign-workout">Return to workout builder</a> {custom&&<button onClick={()=>restart(true)}>Load sample workout</button>}
+ <section style={card}><strong>{count} of {steps.length} sets / activities saved</strong><progress value={count} max={steps.length} style={{width:'100%',accentColor:'#d6a62c',marginTop:10}}/></section>
+ {submitted?<section style={card}><h2>✓ Workout submitted</h2><p>All sample activities logged. No real player data changed.</p><button style={primary} onClick={()=>restart()}>Restart demo</button></section>:<>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,340px),1fr))',gap:16,alignItems:'start'}}>
- <section style={card}><p style={{fontSize:12,color:'#536278'}}>SET {index+1} OF {sets.length} · {saved[index]?'SAVED':'IN PROGRESS'}</p><h2>{item.name}</h2><p>Set {item.set} · {item.reps} target reps · {item.target} lbs recommended</p>
- <label style={label}>Weight (lbs)<input style={field} type="number" min="0" step="any" value={entry.weight} onChange={e=>setEntries({...entries,[index]:{...entry,weight:e.target.value}})}/></label>
- <label style={label}>Reps completed<input style={field} type="number" min="0" value={entry.reps} onChange={e=>setEntries({...entries,[index]:{...entry,reps:e.target.value}})}/></label>
- <button style={{...primary,opacity:valid?1:.5}} disabled={!valid} onClick={save}>{saved[index]?'Update set & continue':'Complete set & continue'}</button>
- </section>
- <section style={card}><h3>Workout checklist</h3>{sets.map((s,i)=><button key={i} onClick={()=>setIndex(i)} style={{display:'block',width:'100%',textAlign:'left',padding:12,marginBottom:6,border:'1px solid '+(i===index?'#d6a62c':'#dbe1e9'),borderRadius:7,background:'white',color:'#14233c',cursor:'pointer'}}>{saved[i]?'✓':'○'} {s.name} · Set {s.set}{saved[i]?' · '+saved[i].weight+' lbs × '+saved[i].reps:''}</button>)}</section>
- </div>
- <button disabled={count!==sets.length} style={{...primary,opacity:count===sets.length?1:.45}} onClick={()=>setSubmitted(true)}>Submit Workout</button><p style={{fontSize:13,color:'#536278'}}>Save each set, then submit the whole workout when finished.</p>
- </>}
+ <section style={card}><p style={{fontSize:12,color:'#536278'}}>ACTIVITY {index+1} OF {steps.length} · {saved[index]?'SAVED':'IN PROGRESS'}</p><h2>{item.name}</h2><p>{measurementTypes[item.mode]} · {item.mode==='duration'?'':('Set '+item.set+' · ')}{item.target} {unit(item)}{item.weight!==undefined?' · '+item.weight+' lbs recommended':''}</p>
+ {item.description&&<p style={{whiteSpace:'pre-wrap'}}>{item.description}</p>}{item.videoUrl&&<a href={item.videoUrl} target="_blank" rel="noopener noreferrer">▶ Watch demonstration</a>}
+ {timed(item)&&<section style={{background:'#10233f',color:'white',padding:18,borderRadius:10,margin:'12px 0'}}><div style={{fontSize:46,fontWeight:800,fontVariantNumeric:'tabular-nums'}}>{fmt(left)}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button disabled={deadline!==null||left===0} onClick={()=>{setTimerStarted(true);setDeadline(Date.now()+left*1000)}}>{timerStarted?'Resume':'Start'}</button><button disabled={deadline===null} onClick={()=>{setLeft(Math.max(0,Math.ceil((deadline!-Date.now())/1000)));setDeadline(null)}}>Pause</button><button onClick={()=>{setDeadline(null);setLeft(item.target);setTimerStarted(false)}}>Reset</button><button disabled={!timerStarted} onClick={()=>{const remaining=deadline===null?left:Math.max(0,Math.ceil((deadline-Date.now())/1000));setDeadline(null);setLeft(remaining);update({actual:String(item.target-remaining)})}}>Log elapsed time</button></div></section>}
+ {item.mode==='weighted'&&<label style={label}>Weight (lbs)<input style={field} type="number" min="0" step="any" value={entry.weight} onChange={e=>update({weight:e.target.value})}/></label>}
+ <label style={label}>{unit(item)} completed<input style={field} type="number" min="0" step="1" value={entry.actual} onChange={e=>update({actual:e.target.value})}/></label>
+ <button style={{...primary,opacity:valid?1:.5}} disabled={!valid} onClick={save}>{saved[index]?'Update & continue':'Complete & continue'}</button></section>
+ <section style={card}><h3>Workout checklist</h3>{steps.map((s,i)=><button key={i} onClick={()=>setIndex(i)} style={{display:'block',width:'100%',textAlign:'left',padding:12,marginBottom:6,border:'1px solid '+(i===index?'#d6a62c':'#dbe1e9'),borderRadius:7,background:'white',color:'#14233c',cursor:'pointer'}}>{saved[i]?'✓':'○'} {s.name} · {s.target} {unit(s)}{saved[i]?' · logged '+saved[i].actual+' '+unit(s):''}</button>)}</section></div>
+ <button disabled={count!==steps.length} style={{...primary,opacity:count===steps.length?1:.45}} onClick={()=>setSubmitted(true)}>Submit Workout</button><p>Save each activity, then submit the entire workout.</p></>}
  </div></main>
 }
 const card={background:'white',border:'1px solid #dbe1e9',borderRadius:12,padding:20,marginBottom:16}
 const primary={background:'#eab83e',color:'#10233f',fontWeight:800,border:0,borderRadius:8,padding:14,width:'100%',cursor:'pointer'}
-const label={display:'block',fontWeight:700,marginBottom:14}
+const label={display:'block',fontWeight:700,margin:'14px 0'}
 const field={display:'block',width:'100%',boxSizing:'border-box' as const,padding:12,border:'1px solid #cbd5e1',borderRadius:8,marginTop:6,fontSize:18,color:'#14233c',background:'white'}

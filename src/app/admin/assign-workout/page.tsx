@@ -97,6 +97,59 @@ export default function AssignWorkoutPage() {
   const [savedWorkouts, setSavedWorkouts] = useState<DailyWorkout[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [folders, setFolders] = useState<{id:string;name:string}[]>([])
+  const [folderLinks, setFolderLinks] = useState<Record<string,string>>({})
+  const [activeFolder, setActiveFolder] = useState('all')
+  const [folderName, setFolderName] = useState('')
+  const [folderNotice, setFolderNotice] = useState('')
+  const [foldersReady, setFoldersReady] = useState(false)
+  const [dropFolder, setDropFolder] = useState<string|null>(null)
+  const dragId = React.useRef<string|null>(null)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('eagle-strength-preview-workout-folders-v1')
+      if (raw) {
+        const data = JSON.parse(raw)
+        if (Array.isArray(data.folders)) setFolders(data.folders)
+        if (data.links && typeof data.links === 'object') setFolderLinks(data.links)
+      }
+    } catch { setFolderNotice('Local folder preferences could not be loaded.') }
+    setFoldersReady(true)
+  }, [])
+  useEffect(() => {
+    if (!foldersReady) return
+    try { localStorage.setItem('eagle-strength-preview-workout-folders-v1', JSON.stringify({folders,links:folderLinks})) }
+    catch { setFolderNotice('Folder changes are available for this session only.') }
+  }, [folders,folderLinks,foldersReady])
+
+  function createFolder() {
+    const name = folderName.trim()
+    if (!name || folders.some(f=>f.name.toLowerCase()===name.toLowerCase())) {setFolderNotice('Enter a unique folder name.');return}
+    const id=crypto.randomUUID()
+    setFolders(prev=>[...prev,{id,name}])
+    setFolderName('')
+    setFolderNotice('Folder created. Drag a workout onto it or use Move to folder.')
+  }
+  function moveWorkout(id:string, folder:string) {
+    if (!savedWorkouts.some(w=>w.id===id) || (folder && !folders.some(f=>f.id===folder))) return
+    setFolderLinks(prev=>{const next={...prev};if(folder)next[id]=folder;else delete next[id];return next})
+    setFolderNotice('Workout moved. Its date and assignment are unchanged.')
+  }
+  function renameFolder(id:string) {
+    const f=folders.find(f=>f.id===id);if(!f)return
+    const name=window.prompt('Rename folder',f.name)?.trim()
+    if(!name)return
+    if(folders.some(x=>x.id!==id&&x.name.toLowerCase()===name.toLowerCase())){setFolderNotice('Choose a unique folder name.');return}
+    setFolders(prev=>prev.map(x=>x.id===id?{...x,name}:x))
+  }
+  function removeFolder(id:string) {
+    if(!window.confirm('Remove this folder? Workouts will return to Unfiled, not be deleted.'))return
+    setFolders(prev=>prev.filter(f=>f.id!==id))
+    setFolderLinks(prev=>Object.fromEntries(Object.entries(prev).filter(([,value])=>value!==id)))
+    if(activeFolder===id)setActiveFolder('all')
+    setFolderNotice('Folder removed. All workouts were kept.')
+  }
   const [librarySearch, setLibrarySearch] = useState('')
   const [weekStart, setWeekStart] = useState('')
   const [saving, setSaving] = useState(false)
@@ -375,7 +428,7 @@ export default function AssignWorkoutPage() {
     setMessage('Workout deleted.')
   }
 
-  const visibleWorkouts = savedWorkouts.filter(w => (w.title+' '+w.team_level+' '+w.workout_date).toLowerCase().includes(search.toLowerCase()))
+  const visibleWorkouts = savedWorkouts.filter(w => (activeFolder==='all' || (activeFolder==='unfiled' ? !folderLinks[w.id] : folderLinks[w.id]===activeFolder)) && (w.title+' '+w.team_level+' '+w.workout_date).toLowerCase().includes(search.toLowerCase()))
   const week = Array.from({length:7},(_,i)=> {const d=new Date((weekStart || date || today)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10)})
   return (
     <div style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
@@ -588,7 +641,14 @@ export default function AssignWorkoutPage() {
       </div>
 
       <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><input aria-label="Search saved workouts" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title, team or date" style={{...inputStyle,marginBottom:12}}/>
+        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><p style={{fontSize:12,color:'#536278'}}>Preview folders are saved in this browser only; shared coach storage is not connected yet.</p>
+        <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}><input aria-label="New folder name" value={folderName} maxLength={80} onChange={e=>setFolderName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();createFolder()}}} placeholder="New folder name" style={{...inputStyle,flex:'1 1 160px',width:'auto'}}/><button type="button" onClick={createFolder} style={{...buttonStyle,background:'#eab83e'}}>+ New folder</button></div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8,marginBottom:12}}>
+        {[{id:'all',name:'All workouts'},{id:'unfiled',name:'Unfiled'},...folders].map(f=><div key={f.id} onDragOver={e=>{if(f.id!=='all'&&dragId.current){e.preventDefault();setDropFolder(f.id)}}} onDragLeave={()=>setDropFolder(null)} onDrop={e=>{e.preventDefault();if(f.id!=='all'&&dragId.current)moveWorkout(dragId.current,f.id==='unfiled'?'':f.id);dragId.current=null;setDropFolder(null)}} style={{border:'1px solid '+(activeFolder===f.id||dropFolder===f.id?'#b58b24':'#dbe1e9'),background:activeFolder===f.id||dropFolder===f.id?'#fff4d1':'#f8fafc',borderRadius:8,padding:8}}>
+          <button type="button" aria-pressed={activeFolder===f.id} onClick={()=>setActiveFolder(f.id)} style={{...buttonStyle,border:0,background:'transparent',padding:4,width:'100%',textAlign:'left',overflowWrap:'anywhere'}}>📁 {f.name} <span style={{color:'#536278',fontSize:12}}>({savedWorkouts.filter(w=>f.id==='all'||(f.id==='unfiled'?!folderLinks[w.id]:folderLinks[w.id]===f.id)).length})</span></button>
+          {f.id!=='all'&&f.id!=='unfiled'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" onClick={()=>renameFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Rename</button><button type="button" onClick={()=>removeFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Remove folder</button></div>}
+        </div>)}</div>
+        <p role="status" style={{fontSize:13,color:'#536278'}}>{folderNotice||'Drag a workout card to a folder, or use its folder selector.'}</p><input aria-label="Search saved workouts" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title, team or date" style={{...inputStyle,marginBottom:12}}/>
 
         {loading && <p>Loading workouts...</p>}
 
@@ -596,10 +656,11 @@ export default function AssignWorkoutPage() {
           <p style={{ color: '#536278' }}>No saved workouts yet.</p>
         )}
 
+        {!loading && savedWorkouts.length > 0 && visibleWorkouts.length===0 && <p>No workouts in this view.</p>}
         {!loading && savedWorkouts.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap: 10 }}>
             {visibleWorkouts.map((workout) => (
-              <div key={workout.id} style={savedWorkoutCardStyle}>
+              <div key={workout.id} style={savedWorkoutCardStyle} draggable onDragStart={e=>{dragId.current=workout.id;e.dataTransfer.setData("text/plain",workout.id);e.dataTransfer.effectAllowed="move"}} onDragEnd={()=>{dragId.current=null;setDropFolder(null)}}>
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 20, fontWeight: 700 }}>{workout.title}</div>
                   <div style={{ color: '#536278' }}>
@@ -607,7 +668,7 @@ export default function AssignWorkoutPage() {
                   </div>
                 </div>
 
-                <details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
+                <label style={{...labelStyle,fontSize:13}}>Move to folder<select value={folderLinks[workout.id]||""} onChange={e=>moveWorkout(workout.id,e.target.value)} style={{...inputStyle,marginTop:4}}><option value="">Unfiled</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
                   {workout.workout_data?.exercises?.map((exercise, index) => (
                     <div key={index} style={exercisePreviewStyle}>
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>

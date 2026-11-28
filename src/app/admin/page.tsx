@@ -8,6 +8,7 @@ import { requireAdmin } from '@/lib/admin'
 const groups = [
   { title: 'Training operations', subtitle: 'Plan and run your weight room sessions.', items: [
     ['Start Lift Session','Run the room, timer and attendance.','/admin/session'],
+    ['Team Calendar','Plan team events and view the monthly schedule.','/admin/calendar'],
     ['Daily Workout Builder','Create workouts for each team.','/admin/assign-workout'],
     ['Workout Assignments','Manage workout visibility and assignments.','/admin/assignments'],
     ['Live Monitor','Follow player lifting progress live.','/admin/monitor'],

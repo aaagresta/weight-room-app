@@ -25,7 +25,7 @@ export default function PlayerLogin() {
       return
     }
 
-    router.push('/player/workout')
+    router.push('/player/dashboard')
   }
 
   return(

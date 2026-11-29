@@ -31,6 +31,11 @@ export default function LoginPage() {
       .single()
 
     if (error || !profile) return
+    if (profile.approval_status === 'pending') {
+      router.replace('/pending-approval')
+      return
+    }
+    if (profile.approval_status !== 'approved') return
 
     if (profile.role === 'admin' || profile.role === 'coach') {
       router.push('/admin')
@@ -38,7 +43,7 @@ export default function LoginPage() {
     }
 
     if (profile.role === 'athlete' || profile.role === 'player') {
-      router.push('/player/workout')
+      router.push('/player/dashboard')
       return
     }
   }
@@ -101,7 +106,7 @@ if (profile.role === 'admin' || profile.role === 'coach') {
 }
 
 if (profile.role === 'athlete' || profile.role === 'player') {
-  router.push('/player/workout')
+  router.push('/player/dashboard')
   return
 }
 

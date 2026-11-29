@@ -1,5 +1,8 @@
 'use client'
 
+import { formatLoggedSet, type WorkoutMeasurements, isLoggedSet, measurementUnit } from '@/lib/workout-logging'
+import { measurementType, type MeasurementType } from '@/lib/exercise-measurement'
+
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 
@@ -18,6 +21,7 @@ type DailyWorkout = {
   workout_data: {
     exercises: {
       name: string
+      mode?: MeasurementType
       sets: {
         setNumber: number
         targetReps: number
@@ -26,7 +30,7 @@ type DailyWorkout = {
   }
 }
 
-type PlayerWorkoutLog = {
+type PlayerWorkoutLog = WorkoutMeasurements & {
   id: string
   athlete_id: string
   workout_id: string | null
@@ -150,7 +154,7 @@ export default function AdminMonitorPage() {
       const playerLogs = logs.filter((log) => log.athlete_id === player.id)
 
       const uniqueCompletedSets = new Set(
-        playerLogs.filter(log => log.weight !== null && log.reps_completed !== null && workout?.workout_data?.exercises?.some(ex => ex.name === log.exercise && ex.sets.some(set => set.setNumber === log.set_number))).map((log) => `${log.exercise}__${log.set_number}`)
+        playerLogs.filter(log => workout?.workout_data?.exercises?.some(ex => ex.name === log.exercise && isLoggedSet(log, measurementType(ex.mode)) && ex.sets.some(set => set.setNumber === log.set_number))).map((log) => `${log.exercise}__${log.set_number}`)
       )
 
       const latestEntries = playerLogs.slice(0, 5)
@@ -297,7 +301,7 @@ export default function AdminMonitorPage() {
                 <div key={index} style={exercisePreviewStyle}>
                   <div style={{ fontWeight: 700 }}>{exercise.name}</div>
                   <div style={{ color: '#536278' }}>
-                    {exercise.sets.map((set) => set.targetReps).join(' / ')} reps
+                    {exercise.sets.map((set) => set.targetReps).join(' / ')} {measurementUnit(measurementType(exercise.mode))}
                   </div>
                 </div>
               ))}
@@ -353,7 +357,7 @@ export default function AdminMonitorPage() {
                 <progress aria-label="Completed sets" value={card.completedSets} max={totalAssignedSets || 1} style={{width:'100%',height:10,accentColor:'#d6a62c'}} />
                 <details style={{marginTop:8,fontSize:13}}>
                   <summary style={{cursor:'pointer',fontWeight:700,padding:'6px 0'}}>Latest entries ({card.playerLogs.length})</summary>
-                  {card.latestEntries.length === 0 ? <p style={{color:'#536278'}}>No lift entries yet.</p> : card.latestEntries.map(log => <div key={log.id} style={{...entryRowStyle,padding:6,fontSize:12}}><strong>{log.exercise} · Set {log.set_number}</strong><span>{log.weight ?? '—'} lbs × {log.reps_completed ?? '—'}</span></div>)}
+                  {card.latestEntries.length === 0 ? <p style={{color:'#536278'}}>No lift entries yet.</p> : card.latestEntries.map(log => <div key={log.id} style={{...entryRowStyle,padding:6,fontSize:12}}><strong>{log.exercise} · Set {log.set_number}</strong><span>{formatLoggedSet(log)}</span></div>)}
                 </details>
               </div>
             ))}

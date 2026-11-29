@@ -1,5 +1,7 @@
 'use client'
 
+import { formatSetTarget } from '@/lib/workout-logging'
+
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
@@ -376,9 +378,22 @@ export default function AssignWorkoutPage() {
     setMessage('')
 
     if (saving) return
-    if (exercises.some(ex=>ex.mode !== 'weighted')) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
+    if (process.env.NEXT_PUBLIC_MIXED_WORKOUTS_ENABLED !== 'true' && exercises.some(ex => ex.mode !== 'weighted')) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
     if (!date) { setMessage('Error: Choose a workout date.'); return }
-    if (exercises.some(ex => !ex.name.trim() || ex.sets.some(set => !set.targetReps.trim() || !Number.isInteger(Number(set.targetReps)) || Number(set.targetReps) <= 0 || (set.useMax && (!set.percent.trim() || !Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))))) { setMessage('Error: Every exercise needs valid reps and, for percentage sets, a percentage and max lift.'); return }
+    const invalidExercise = exercises.some(exercise => !exercise.name.trim()
+      || !exercise.sets.length
+      || (exercise.mode === 'duration' && exercise.sets.length !== 1)
+      || exercise.sets.some(set => {
+        const target = Number(set.targetReps)
+        return !Number.isFinite(target) || target <= 0
+          || (exercise.mode !== 'distance' && (!Number.isInteger(target) || target > 2147483647))
+          || (exercise.mode === 'weighted' && set.useMax
+            && (!Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))
+      }))
+    if (invalidExercise) {
+      setMessage('Error: Enter a positive target for every set and select a max lift and percentage for percentage sets.')
+      return
+    }
     if (new Set(exercises.map(ex => ex.name.trim().toLowerCase())).size !== exercises.length) { setMessage('Error: Use one exercise card per exercise to avoid duplicate set identifiers.'); return }
     if (!title.trim()) {
       setMessage('Workout title is required.')
@@ -397,9 +412,9 @@ export default function AssignWorkoutPage() {
           .map((set, idx) => ({
             setNumber: idx + 1,
             targetReps: Number(set.targetReps),
-            percent: set.percent.trim() !== '' ? Number(set.percent) : null,
-            useMax: set.useMax,
-            maxLift: set.useMax ? (set.maxLift || exercise.name.trim()) : null,
+            percent: exercise.mode === 'weighted' && set.useMax ? Number(set.percent) : null,
+            useMax: exercise.mode === 'weighted' && set.useMax,
+            maxLift: exercise.mode === 'weighted' && set.useMax ? (set.maxLift || exercise.name.trim()) : null,
           })),
       }))
       .filter((exercise) => exercise.name !== '' && exercise.sets.length > 0)
@@ -738,10 +753,7 @@ export default function AssignWorkoutPage() {
                       <div style={{ color: '#536278' }}>
                         {exercise.sets
                           .map((set) => {
-                            if (set.useMax && set.percent !== null) {
-                              return `${set.targetReps} reps @ ${set.percent}%`
-                            }
-                            return `${set.targetReps} reps`
+                            return formatSetTarget(set, measurementType(exercise.mode))
                           })
                           .join(' | ')}
                       </div>

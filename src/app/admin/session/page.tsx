@@ -1,5 +1,8 @@
 'use client'
 
+import { measurementType } from '@/lib/exercise-measurement'
+import { formatSetTarget } from '@/lib/workout-logging'
+
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 
@@ -30,6 +33,7 @@ type DailyWorkoutSet = {
 
 type DailyWorkoutExercise = {
   name: string
+  mode?: string
   sets: DailyWorkoutSet[]
 }
 
@@ -484,7 +488,7 @@ export default function SessionPage() {
     </section>
     <div className="ls-top">
       <section className="ls-panel"><div className="ls-title"><h2>Interval timer</h2><small>{secondsLeft===0?'Interval finished':timerRunning?'Running':'Paused'}</small></div><div className="ls-timer"><strong>{formattedTime}</strong><div className="ls-actions"><button className="ls-gold" disabled={timerRunning} onClick={startTimer}>Start</button><button disabled={!timerRunning} onClick={pauseTimer}>Pause</button><button onClick={resetTimer}>Reset</button></div></div><div className="ls-actions ls-presets">{[5,10,15,20].map(n=><button key={n} disabled={timerRunning} aria-pressed={minutes===n} onClick={()=>applyTimerMinutes(n)}>{n}m</button>)}<label className="ls-inline">Minutes <input type="number" min={1} max={60} value={minutes} disabled={timerRunning} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=60)applyTimerMinutes(n)}}/></label><button disabled={timerRunning||minutes<=1} onClick={()=>adjustTimerMinutes(-1)}>−1</button><button disabled={timerRunning||minutes>=60} onClick={()=>adjustTimerMinutes(1)}>+1</button><button className="ls-gold" onClick={rotatePods}>Rotate racks</button></div></section>
-      <section className="ls-panel"><div className="ls-title"><h2>Workout overview</h2>{selectedWorkout&&<small>{selectedWorkout.workout_data?.exercises?.length||0} exercises</small>}</div>{!selectedWorkout?<p className="ls-muted">Select a workout above to display its exercises.</p>:<><h3>{selectedWorkout.title}</h3><div className="ls-workout">{selectedWorkout.workout_data?.exercises?.map((ex,i)=><div key={i}><strong>{ex.name}</strong><span>{(ex.sets||[]).map(set=>set.targetReps+' reps'+(set.useMax&&set.percent!==null?' @ '+set.percent+'%':'')).join(' · ')}</span></div>)}</div></>}</section>
+      <section className="ls-panel"><div className="ls-title"><h2>Workout overview</h2>{selectedWorkout&&<small>{selectedWorkout.workout_data?.exercises?.length||0} exercises</small>}</div>{!selectedWorkout?<p className="ls-muted">Select a workout above to display its exercises.</p>:<><h3>{selectedWorkout.title}</h3><div className="ls-workout">{selectedWorkout.workout_data?.exercises?.map((ex,i)=><div key={i}><strong>{ex.name}</strong><span>{(ex.sets||[]).map(set=>formatSetTarget(set, measurementType(ex.mode))).join(' · ')}</span></div>)}</div></>}</section>
     </div>
     <section className="ls-panel"><div className="ls-title"><h2>Rack board</h2><div className="ls-actions"><button onClick={buildPods}>Build {rackCount} racks</button><button className="ls-gold" onClick={autoAssignPods} disabled={!pods.length}>Auto assign</button></div></div><p className="ls-muted">Drag athletes between racks or use the rack dropdown. No attendance marking required.</p>
     {pods.length!==rackCount&&pods.length>0&&<p className="ls-muted">Rack count changed. Build racks to apply the new count.</p>}

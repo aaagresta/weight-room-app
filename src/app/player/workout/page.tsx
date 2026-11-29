@@ -3,6 +3,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../../lib/supabase'
+import { Countdown } from './countdown'
+import { measurementType, type MeasurementType } from '@/lib/exercise-measurement'
+import { isLoggedSet, measurementUnit, type WorkoutMeasurements } from '@/lib/workout-logging'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
 
 type Athlete = {
@@ -22,6 +25,8 @@ type WorkoutSet = {
 
 type WorkoutExercise = {
   name: string
+  mode?: MeasurementType
+  description?: string
   videoUrl?: string | null
   sets: WorkoutSet[]
 }
@@ -36,7 +41,7 @@ type DailyWorkout = {
   }
 }
 
-type PlayerWorkoutLog = {
+type PlayerWorkoutLog = WorkoutMeasurements & {
   id: string
   athlete_id: string
   workout_id: string | null
@@ -59,6 +64,25 @@ type PlayerLiftMax = {
   notes: string | null
 }
 
+type SetForm = { weight: string; notes: string; reps: string; amount: string }
+const emptySetForm: SetForm = { weight: '', notes: '', reps: '', amount: '' }
+
+function workoutSets(workout: DailyWorkout | null) {
+  return (workout?.workout_data?.exercises || []).flatMap(exercise =>
+    exercise.sets.map(set => ({
+      exercise: exercise.name,
+      mode: measurementType(exercise.mode),
+      description: exercise.description,
+      set,
+      videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
+    }))
+  )
+}
+
+function savedSet(logs: PlayerWorkoutLog[], entry: ReturnType<typeof workoutSets>[number]) {
+  return logs.some(log => log.exercise === entry.exercise && log.set_number === entry.set.setNumber && isLoggedSet(log, entry.mode))
+}
+
 export default function PlayerWorkoutPage() {
   const router = useRouter()
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -76,7 +100,7 @@ export default function PlayerWorkoutPage() {
   const [maxes, setMaxes] = useState<PlayerLiftMax[]>([])
 
   const [formState, setFormState] = useState<
-    Record<string, { weight: string; notes: string; reps: string }>
+    Record<string, SetForm>
   >({})
 
   useEffect(() => {
@@ -138,7 +162,7 @@ export default function PlayerWorkoutPage() {
 
     setAthlete(athleteData as Athlete)
 
-    const { data: workoutData, error: workoutError } = await supabase
+    let { data: workoutData, error: workoutError } = await supabase
       .from('daily_workouts')
       .select('*')
       .eq('workout_date', today)
@@ -146,6 +170,26 @@ export default function PlayerWorkoutPage() {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+
+    // Prefer today's assignment and resume the latest unfinished earlier workout when no workout is scheduled today.
+    if (!workoutError && !workoutData) {
+      const [previousLogs, submissions] = await Promise.all([
+        supabase.from('player_workout_logs').select('workout_id').eq('athlete_id', athleteData.id).lt('workout_date', today).not('workout_id', 'is', null).order('workout_date', { ascending: false }),
+        supabase.from('player_workout_completions').select('workout_id').eq('athlete_id', athleteData.id),
+      ])
+      if (previousLogs.error || submissions.error) {
+        workoutError = previousLogs.error || submissions.error
+      } else {
+        const submitted = new Set(submissions.data?.map(row => row.workout_id))
+        const unfinished = [...new Set(previousLogs.data?.map(row => row.workout_id))].filter(id => !submitted.has(id))
+        if (unfinished.length) {
+          const result = await supabase.from('daily_workouts').select('*').in('id', unfinished)
+            .eq('team_level', athleteData.team_level || '').order('workout_date', { ascending: false }).limit(1).maybeSingle()
+          workoutData = result.data
+          workoutError = result.error
+        }
+      }
+    }
 
     if (workoutError) {
       setMessage(`Could not load today’s workout: ${workoutError.message}`)
@@ -168,7 +212,7 @@ export default function PlayerWorkoutPage() {
         .from('player_workout_logs')
         .select('*')
         .eq('athlete_id', athleteData.id)
-        .eq('workout_date', today)
+        .eq('workout_date', workoutData.workout_date)
         .eq('workout_id', workoutData.id),
 
       supabase
@@ -196,17 +240,18 @@ export default function PlayerWorkoutPage() {
     setLogs(savedLogs)
     setMaxes(savedMaxes)
     setCompletedAt(completionResult.data?.completed_at ?? null)
-    const firstIncomplete = (workoutData.workout_data?.exercises || []).flatMap((ex: WorkoutExercise) => ex.sets.map(set => ({exercise: ex.name, set}))).findIndex(({exercise,set}: {exercise: string;set: WorkoutSet}) => !savedLogs.some(l => l.exercise === exercise && l.set_number === set.setNumber && l.weight !== null && l.reps_completed !== null))
+    const firstIncomplete = workoutSets(workoutData as DailyWorkout).findIndex(entry => !savedSet(savedLogs, entry))
     setActiveIndex(firstIncomplete < 0 ? 0 : firstIncomplete)
     if (completionResult.error) setMessage('Error loading final submission status: ' + completionResult.error.message)
 
-    const nextFormState: Record<string, { weight: string; notes: string; reps: string }> = {}
+    const nextFormState: Record<string, SetForm> = {}
 
     savedLogs.forEach((log) => {
       const key = `${log.exercise}__${log.set_number}`
       nextFormState[key] = {
         weight: log.weight?.toString() || '',
         notes: log.notes || '',
+        amount: (log.seconds_completed ?? log.distance_completed)?.toString() ?? '',
         reps: log.reps_completed?.toString() || '',
       }
     })
@@ -222,7 +267,7 @@ export default function PlayerWorkoutPage() {
   function updateSetField(
     exerciseName: string,
     setNumber: number,
-    field: 'weight' | 'notes' | 'reps',
+    field: keyof SetForm,
     value: string
   ) {
     const key = getSetKey(exerciseName, setNumber)
@@ -230,9 +275,7 @@ export default function PlayerWorkoutPage() {
     setFormState((prev) => ({
       ...prev,
       [key]: {
-        weight: prev[key]?.weight || '',
-        notes: prev[key]?.notes || '',
-        reps: prev[key]?.reps || '',
+        ...(prev[key] ?? emptySetForm),
         [field]: value,
       },
     }))
@@ -258,20 +301,32 @@ export default function PlayerWorkoutPage() {
     return rounded
   }
 
-  const orderedSets = useMemo(() => (workout?.workout_data?.exercises || []).flatMap(ex => ex.sets.map(set => ({ exercise: ex.name, set, videoUrl: safeExerciseVideoUrl(ex.videoUrl) }))), [workout])
-  const completedKeys = useMemo(() => new Set(logs.filter(l => l.weight !== null && l.reps_completed !== null).map(l => getSetKey(l.exercise,l.set_number))), [logs])
+  const orderedSets = useMemo(() => workoutSets(workout), [workout])
+  const completedKeys = new Set(orderedSets.filter(entry => savedSet(logs, entry))
+    .map(({ exercise, set }) => getSetKey(exercise, set.setNumber)))
   const totalSetCount = orderedSets.length
-  const completedSetCount = orderedSets.filter(({exercise,set}) => completedKeys.has(getSetKey(exercise,set.setNumber))).length
+  const completedSetCount = completedKeys.size
 
-  async function saveSet(exercise: string, set: WorkoutSet) {
+  async function saveSet(exercise: string, set: WorkoutSet, mode: MeasurementType) {
     if (!athlete || !workout || savingRef.current || completedAt) return
-    const key = getSetKey(exercise,set.setNumber)
-    const current = formState[key] || {weight:'',notes:'',reps:''}
-    const target = set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
-    const weight = current.weight.trim() === '' ? target : Number(current.weight)
-    const reps = current.reps.trim() === '' ? set.targetReps : Number(current.reps)
-    if (weight === null || !Number.isFinite(weight) || weight < 0 || !Number.isInteger(reps) || reps < 0) {
-      setMessage('Error: enter a valid weight and rep count. Use 0 for bodyweight or zero completed reps.')
+    const key = getSetKey(exercise, set.setNumber)
+    const current = formState[key] ?? emptySetForm
+    const weighted = mode === 'weighted'
+    const hasReps = weighted || mode === 'reps'
+    const hasTime = mode === 'timed' || mode === 'duration'
+    const target = weighted && set.useMax ? calculateTargetWeight(set.percent, set.maxLift) : null
+    const weight = weighted ? (current.weight.trim() === '' ? target : Number(current.weight)) : null
+    const reps = hasReps ? (current.reps.trim() === '' ? set.targetReps : Number(current.reps)) : null
+    const amount = current.amount.trim() === '' ? null : Number(current.amount)
+    const values = {
+      measurement_type: mode,
+      weight,
+      reps_completed: reps,
+      seconds_completed: hasTime ? amount : null,
+      distance_completed: mode === 'distance' ? amount : null,
+    }
+    if (!isLoggedSet(values, mode) || (reps !== null && !Number.isInteger(reps)) || (hasTime && !Number.isInteger(amount))) {
+      setMessage(`Error: enter valid completed ${measurementUnit(mode)}${weighted ? ' and weight' : ''}.`)
       return
     }
     savingRef.current = true
@@ -279,17 +334,28 @@ export default function PlayerWorkoutPage() {
     setMessage('')
     try {
       const {data,error} = await supabase.from('player_workout_logs').upsert({
-        athlete_id:athlete.id,workout_id:workout.id,workout_date:workout.workout_date,
-        exercise,set_number:set.setNumber,target_reps:set.targetReps,reps_completed:reps,
-        weight,notes:current.notes.trim() || null
+        athlete_id: athlete.id,
+        workout_id: workout.id,
+        workout_date: workout.workout_date,
+        session_date: today,
+        team_level: workout.team_level,
+        workout_name: workout.title,
+        exercise,
+        set_number: set.setNumber,
+        target_reps: hasReps ? set.targetReps : null,
+        target_seconds: hasTime ? set.targetReps : null,
+        target_distance: mode === 'distance' ? set.targetReps : null,
+        notes: current.notes.trim() || null,
+        ...values,
       },{onConflict:'athlete_id,workout_id,exercise,set_number'}).select('*').single()
       if (error || !data) throw new Error(error?.message || 'No saved set returned')
-      const nextLogs = [...logs.filter(l => getSetKey(l.exercise,l.set_number) !== key),data as PlayerWorkoutLog]
+      const nextLogs = [...logs.filter(l => getSetKey(l.exercise,l.set_number) !== key), data as PlayerWorkoutLog]
       setLogs(nextLogs)
-      setFormState(prev => ({...prev,[key]:{weight:String(weight),reps:String(reps),notes:current.notes}}))
-      const saved = new Set(nextLogs.filter(l => l.weight !== null && l.reps_completed !== null).map(l => getSetKey(l.exercise,l.set_number)))
-      const nextIndex = orderedSets.findIndex(({exercise,set},i) => i > activeIndex && !saved.has(getSetKey(exercise,set.setNumber)))
-      const firstIncomplete = orderedSets.findIndex(({exercise,set}) => !saved.has(getSetKey(exercise,set.setNumber)))
+      setFormState(prev => ({ ...prev, [key]: {
+        ...current, weight: weight?.toString() ?? '', reps: reps?.toString() ?? '',
+      } }))
+      const nextIndex = orderedSets.findIndex((entry, i) => i > activeIndex && !savedSet(nextLogs, entry))
+      const firstIncomplete = orderedSets.findIndex(entry => !savedSet(nextLogs, entry))
       if (nextIndex >= 0 || firstIncomplete >= 0) setActiveIndex(nextIndex >= 0 ? nextIndex : firstIncomplete)
       setMessage('Set saved. ' + (firstIncomplete < 0 ? 'All sets logged. Finish your workout below.' : 'Ready for the next set.'))
     } catch (e) { setMessage('Error saving set: ' + (e instanceof Error ? e.message : String(e))) }
@@ -396,21 +462,29 @@ export default function PlayerWorkoutPage() {
             {completedAt ? <div style={panelStyle}><h2>Workout logged</h2><p>All sets saved and workout submitted.</p><a href="/player/dashboard" style={dashboardLinkStyle}>Return to dashboard</a></div> : <>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',gap:16,alignItems:'start'}}>
               {orderedSets[activeIndex] && (() => {
-                const {exercise,set,videoUrl} = orderedSets[activeIndex]
+                const {exercise,set,videoUrl,mode,description} = orderedSets[activeIndex]
                 const key = getSetKey(exercise,set.setNumber)
-                const current = formState[key] || {weight:'',notes:'',reps:''}
-                const target = set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
+                const current = formState[key] ?? emptySetForm
+                const target = mode === 'weighted' && set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
                 return <div style={panelStyle}>
                   <p style={summaryLabelStyle}>Set {activeIndex+1} of {totalSetCount} · {completedKeys.has(key) ? 'Saved' : 'Not yet logged'}</p>
                   <h2 style={exerciseTitleStyle}>{exercise}</h2>
                   {videoUrl && <a href={videoUrl} target="_blank" rel="noopener noreferrer" style={{...dashboardLinkStyle,display:'inline-block',backgroundColor:'#10233f',color:'#ffffff',fontWeight:700,marginBottom:8}}>▶ Watch Demonstration ↗</a>}
-                  <p>Set {set.setNumber} · {set.targetReps} reps{set.useMax && set.percent !== null ? ' @ '+set.percent+'%' : ''}</p>
+                  {description && <p>{description}</p>}
+                  <p>Set {set.setNumber} · {set.targetReps} {measurementUnit(mode)}{mode === 'weighted' && set.useMax && set.percent !== null ? ' @ '+set.percent+'%' : ''}</p>
                   {target !== null && <p style={targetWeightStyle}>Target weight: {target} lbs</p>}
                   <div style={mobileFieldStackStyle}>
-                    <label style={labelStyle}>Weight (lbs)<input type="number" inputMode="decimal" min="0" step="any" disabled={submitting} value={current.weight} placeholder={target === null ? 'Enter weight' : String(target)} onChange={e=>updateSetField(exercise,set.setNumber,'weight',e.target.value)} style={inputStyle}/></label>
-                    <label style={labelStyle}>Reps completed<input type="number" inputMode="numeric" min="0" step="1" disabled={submitting} value={current.reps} placeholder={String(set.targetReps)} onChange={e=>updateSetField(exercise,set.setNumber,'reps',e.target.value)} style={inputStyle}/></label>
+                    {mode === 'weighted' && <label style={labelStyle}>Weight (lbs)<input type="number" inputMode="decimal" min="0" step="any" disabled={submitting} value={current.weight} placeholder={target === null ? 'Enter weight' : String(target)} onChange={e=>updateSetField(exercise,set.setNumber,'weight',e.target.value)} style={inputStyle}/></label>}
+                    {(mode === 'weighted' || mode === 'reps') && <label style={labelStyle}>Reps completed<input type="number" inputMode="numeric" min="0" step="1" disabled={submitting} value={current.reps} placeholder={String(set.targetReps)} onChange={e=>updateSetField(exercise,set.setNumber,'reps',e.target.value)} style={inputStyle}/></label>}
+                    {(mode === 'timed' || mode === 'duration') && <Countdown key={key} seconds={set.targetReps} disabled={submitting}
+                      onElapsed={seconds => updateSetField(exercise, set.setNumber, 'amount', String(seconds))} />}
+                    {(mode === 'timed' || mode === 'duration' || mode === 'distance') && <label style={labelStyle}>
+                      Completed {measurementUnit(mode)}
+                      <input type="number" min="0" step={mode === 'distance' ? 'any' : '1'} disabled={submitting}
+                        value={current.amount} onChange={e => updateSetField(exercise, set.setNumber, 'amount', e.target.value)} style={inputStyle} />
+                    </label>}
                     <label style={labelStyle}>Notes (optional)<input disabled={submitting} value={current.notes} onChange={e=>updateSetField(exercise,set.setNumber,'notes',e.target.value)} style={inputStyle}/></label>
-                    <button disabled={submitting} onClick={()=>saveSet(exercise,set)} style={submitWorkoutButtonStyle}>{submitting ? 'Saving…' : completedKeys.has(key) ? 'Update set & continue' : 'Complete set & continue'}</button>
+                    <button disabled={submitting} onClick={()=>saveSet(exercise,set,mode)} style={submitWorkoutButtonStyle}>{submitting ? 'Saving…' : completedKeys.has(key) ? 'Update set & continue' : 'Complete set & continue'}</button>
                   </div>
                   <div style={{display:'flex',justifyContent:'space-between',marginTop:16,gap:8}}>
                     <button style={dashboardLinkStyle} disabled={submitting || activeIndex===0} onClick={()=>setActiveIndex(i=>i-1)}>Previous set</button>

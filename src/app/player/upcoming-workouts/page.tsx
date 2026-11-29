@@ -1,5 +1,8 @@
 'use client'
 
+import { measurementType } from '@/lib/exercise-measurement'
+import { formatSetTarget } from '@/lib/workout-logging'
+
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../../lib/supabase'
@@ -21,6 +24,7 @@ type DailyWorkoutSet = {
 
 type DailyWorkoutExercise = {
   name: string
+  mode?: string
   sets: DailyWorkoutSet[]
 }
 
@@ -273,12 +277,7 @@ export default function UpcomingWorkoutsPage() {
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>
                       <div>
                         {exercise.sets
-                          .map((set) => {
-                            if (set.useMax && set.percent !== null) {
-                              return `${set.targetReps} reps @ ${set.percent}%`
-                            }
-                            return `${set.targetReps} reps`
-                          })
+                          .map(set => formatSetTarget(set, measurementType(exercise.mode)))
                           .join(' | ')}
                       </div>
                     </div>

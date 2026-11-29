@@ -4,6 +4,7 @@ import { formatLoggedSet, type WorkoutMeasurements, isLoggedSet, measurementUnit
 import { measurementType, type MeasurementType } from '@/lib/exercise-measurement'
 
 import React, { useEffect, useMemo, useState } from 'react'
+import { WorkoutActivity } from './workout-activity'
 import { supabase } from '../../../lib/supabase'
 
 type Athlete = {
@@ -308,6 +309,10 @@ export default function AdminMonitorPage() {
             </div>
           </>
         )}
+      </div>
+
+      <div style={panelStyle}>
+        <WorkoutActivity date={selectedDate} players={players} />
       </div>
 
       <div style={panelStyle}>

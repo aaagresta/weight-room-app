@@ -49,6 +49,7 @@ type WorkoutAssignment = {
 }
 
 export default function UpcomingWorkoutsPage() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   const router = useRouter()
 
   const [loading, setLoading] = useState(true)
@@ -105,13 +106,10 @@ export default function UpcomingWorkoutsPage() {
 
     setAthlete(athleteData as Athlete)
 
-    const today = new Date().toISOString().split('T')[0]
-
     const { data: assignmentData, error: assignmentError } = await supabase
       .from('workout_assignments')
       .select('*')
       .eq('is_visible', true)
-      .gte('assigned_date', today)
       .order('assigned_date', { ascending: true })
 
     if (assignmentError) {
@@ -262,6 +260,13 @@ export default function UpcomingWorkoutsPage() {
                     Assigned for {assignment.assigned_date}
                   </div>
                 </div>
+
+                {assignment.assigned_date <= today && (
+                  <a href={`/player/workout?assignment=${encodeURIComponent(assignment.id)}`} style={{
+                    display: 'inline-block', marginBottom: 12, padding: '8px 12px',
+                    backgroundColor: '#d6a62c', color: '#14233c', fontWeight: 700, borderRadius: 8,
+                  }}>Start or resume workout</a>
+                )}
 
                 <div style={{ display: 'grid', gap: 8 }}>
                   {workout.workout_data?.exercises?.map((exercise, index) => (

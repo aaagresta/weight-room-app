@@ -162,17 +162,35 @@ export default function PlayerWorkoutPage() {
 
     setAthlete(athleteData as Athlete)
 
-    let { data: workoutData, error: workoutError } = await supabase
-      .from('daily_workouts')
-      .select('*')
-      .eq('workout_date', today)
-      .eq('team_level', athleteData.team_level || '')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+    const assignmentId = new URLSearchParams(window.location.search).get('assignment')
+    let assignmentWorkoutId: string | undefined
+    if (assignmentId !== null) {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assignmentId)) {
+        setMessage('Could not open this workout assignment.')
+        setLoading(false)
+        return
+      }
+
+      const { data: assignment, error } = await supabase.from('workout_assignments')
+        .select('workout_id').eq('id', assignmentId).eq('is_visible', true)
+        .lte('assigned_date', today).maybeSingle()
+      if (error || !assignment) {
+        setMessage('Could not open this assignment. Check your training schedule for available workouts.')
+        setLoading(false)
+        return
+      }
+      assignmentWorkoutId = assignment.workout_id
+    }
+
+    const workoutQuery = supabase.from('daily_workouts').select('*')
+    let { data: workoutData, error: workoutError } = await (assignmentWorkoutId
+      ? workoutQuery.eq('id', assignmentWorkoutId)
+      : workoutQuery.eq('workout_date', today).eq('team_level', athleteData.team_level || '')
+        .order('created_at', { ascending: false }).limit(1)
+    ).maybeSingle()
 
     // Prefer today's assignment and resume the latest unfinished earlier workout when no workout is scheduled today.
-    if (!workoutError && !workoutData) {
+    if (!assignmentWorkoutId && !workoutError && !workoutData) {
       const [previousLogs, submissions] = await Promise.all([
         supabase.from('player_workout_logs').select('workout_id').eq('athlete_id', athleteData.id).lt('workout_date', today).not('workout_id', 'is', null).order('workout_date', { ascending: false }),
         supabase.from('player_workout_completions').select('workout_id').eq('athlete_id', athleteData.id),
@@ -192,7 +210,7 @@ export default function PlayerWorkoutPage() {
     }
 
     if (workoutError) {
-      setMessage(`Could not load today’s workout: ${workoutError.message}`)
+      setMessage(`Could not load the workout: ${workoutError.message}`)
       setLoading(false)
       return
     }
@@ -434,8 +452,9 @@ export default function PlayerWorkoutPage() {
           <div style={panelStyle}>
             <h2 style={{ marginTop: 0 }}>No Workout Assigned</h2>
             <p style={{ color: '#536278' }}>
-              There is no workout assigned for your team today.
+              There is no workout available here.
             </p>
+            <a href="/player/upcoming-workouts" style={dashboardLinkStyle}>View training schedule</a>
           </div>
         ) : (
           <>

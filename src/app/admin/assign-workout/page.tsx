@@ -378,7 +378,6 @@ export default function AssignWorkoutPage() {
     setMessage('')
 
     if (saving) return
-    if (process.env.NEXT_PUBLIC_MIXED_WORKOUTS_ENABLED !== 'true' && exercises.some(ex => ex.mode !== 'weighted')) { setMessage('Preview only: use Test draft to try this workout without changing live records.'); return }
     if (!date) { setMessage('Error: Choose a workout date.'); return }
     const invalidExercise = exercises.some(exercise => !exercise.name.trim()
       || !exercise.sets.length

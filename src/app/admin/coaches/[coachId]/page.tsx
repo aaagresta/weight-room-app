@@ -88,7 +88,7 @@ export default function CoachDetailPage() {
       return
     }
 
-    if (!profileData) {
+    if (!profileData || profileData.role !== 'admin' || profileData.approval_status !== 'approved') {
       setMessage('Coach profile not found.')
       setLoading(false)
       return

@@ -39,6 +39,13 @@ export default function CoachesPage() {
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
+  const [showCreate, setShowCreate] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [success, setSuccess] = useState('')
+  const [createName, setCreateName] = useState('')
+  const [createEmail, setCreateEmail] = useState('')
+  const [createPosition, setCreatePosition] = useState('')
+  const [createPassword, setCreatePassword] = useState('')
   const [coaches, setCoaches] = useState<CoachWithProfile[]>([])
   const [coachImageUrls, setCoachImageUrls] = useState<Record<string, string>>({})
 
@@ -131,6 +138,55 @@ export default function CoachesPage() {
     setLoading(false)
   }
 
+  async function createCoach(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (creating) return
+
+    setCreating(true)
+    setMessage('')
+    setSuccess('')
+
+    try {
+      const { data, error } = await supabase.functions.invoke('create-coach-account', {
+        body: {
+          fullName: createName.trim(),
+          email: createEmail.trim().toLowerCase(),
+          coachingPosition: createPosition.trim(),
+          password: createPassword,
+        },
+      })
+
+      if (error) {
+        let errorMessage = 'Could not create the coach account. Please try again.'
+        if (error.context instanceof Response) {
+          const result = await error.context.json().catch(() => null)
+          if (typeof result?.error === 'string') errorMessage = result.error
+        }
+        setMessage(errorMessage)
+        return
+      }
+
+      if (!data?.ok) {
+        setMessage('Account creation could not be confirmed. Refresh the coach list before retrying.')
+        return
+      }
+
+      const newCoach = createName.trim()
+      setCreateName('')
+      setCreateEmail('')
+      setCreatePosition('')
+      setCreatePassword('')
+      setShowCreate(false)
+      setSearch('')
+      await loadCoaches()
+      setSuccess(`${newCoach}'s coach account is ready. Share the sign-in details securely.`)
+    } catch {
+      setMessage('Account creation could not be confirmed. Refresh the coach list before retrying.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
   async function loadCoachImages(coachRows: CoachWithProfile[]) {
     const nextUrls: Record<string, string> = {}
 
@@ -173,14 +229,73 @@ export default function CoachesPage() {
         <div>
           <h1 style={{ margin: '0 0 8px 0' }}>Coaches</h1>
           <p style={{ color: '#a1a1aa', margin: 0 }}>
-            All current admin accounts are shown as coaches.
+            Manage coaching staff and their login accounts.
           </p>
         </div>
 
-        <a href="/admin" style={navLinkStyle}>Admin Home</a>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <a href="/admin" style={navLinkStyle}>Admin Home</a>
+          <button
+            type="button"
+            disabled={loading || creating}
+            aria-expanded={showCreate}
+            onClick={() => {
+              setShowCreate((open) => !open)
+              setCreatePassword('')
+              setMessage('')
+              setSuccess('')
+            }}
+            style={primaryButtonStyle}
+          >
+            {showCreate ? 'Cancel' : '+ Add Coach'}
+          </button>
+        </div>
       </div>
 
-      {message && <div style={messageStyle}>{message}</div>}
+      {message && <div role="alert" style={messageStyle}>{message}</div>}
+      {success && <div role="status" style={{ ...messageStyle, color: '#4ade80' }}>{success}</div>}
+
+      {showCreate && (
+        <form onSubmit={createCoach} style={panelStyle}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>New Coach Account</h2>
+          <p style={{ color: '#a1a1aa', margin: '0 0 16px', fontSize: 14 }}>
+            Coaches receive full admin access under the current staff permission model.
+          </p>
+          <div style={formGridStyle}>
+            <div>
+              <label htmlFor="coach-name" style={labelStyle}>Full name</label>
+              <input id="coach-name" required maxLength={120} value={createName}
+                onChange={(e) => setCreateName(e.target.value)} style={formInputStyle}
+                autoComplete="off" disabled={creating} />
+            </div>
+            <div>
+              <label htmlFor="coach-email" style={labelStyle}>Email</label>
+              <input id="coach-email" required type="email" maxLength={254} value={createEmail}
+                onChange={(e) => setCreateEmail(e.target.value)} style={formInputStyle}
+                autoComplete="off" disabled={creating} />
+            </div>
+            <div>
+              <label htmlFor="coach-position" style={labelStyle}>Coaching position (optional)</label>
+              <input id="coach-position" maxLength={120} value={createPosition}
+                onChange={(e) => setCreatePosition(e.target.value)} style={formInputStyle}
+                placeholder="e.g. Offensive Line" disabled={creating} />
+            </div>
+            <div>
+              <label htmlFor="coach-password" style={labelStyle}>Starting password</label>
+              <input id="coach-password" type="password" required minLength={12} maxLength={72}
+                autoComplete="new-password" value={createPassword}
+                onChange={(e) => setCreatePassword(e.target.value)} style={formInputStyle}
+                disabled={creating} />
+              <div style={{ ...smallTextStyle, marginTop: 6 }}>At least 12 characters. Share it privately.</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+            <button type="submit" disabled={creating} style={primaryButtonStyle}>
+              {creating ? 'Creating account…' : 'Create Coach Account'}
+            </button>
+          </div>
+        </form>
+      )}
 
       <div style={panelStyle}>
         <label style={labelStyle}>Search Coaches</label>
@@ -364,4 +479,24 @@ const metaLabelStyle: React.CSSProperties = {
   color: '#a1a1aa',
   fontSize: 12,
   marginBottom: 4,
+}
+
+const primaryButtonStyle: React.CSSProperties = {
+  ...navLinkStyle,
+  backgroundColor: '#1d4ed8',
+  border: '1px solid #2563eb',
+  fontWeight: 700,
+  cursor: 'pointer',
+}
+
+const formGridStyle: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
+  gap: 14,
+}
+
+const formInputStyle: React.CSSProperties = {
+  ...inputStyle,
+  maxWidth: 'none',
+  boxSizing: 'border-box',
 }

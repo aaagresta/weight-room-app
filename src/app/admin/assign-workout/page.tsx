@@ -1,6 +1,7 @@
 'use client'
 
-import { formatSetTarget } from '@/lib/workout-logging'
+import { formatSetTarget, measurementUnit } from '@/lib/workout-logging'
+import './workout-builder.css'
 
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
@@ -202,6 +203,15 @@ export default function AssignWorkoutPage() {
   const [weekStart, setWeekStart] = useState('')
   const [saving, setSaving] = useState(false)
   const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null)
+  const [view, setView] = useState<'builder' | 'library'>('builder')
+  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [manageFolders, setManageFolders] = useState(false)
+  const [collapsedExercises, setCollapsedExercises] = useState<string[]>([])
+  const messageRef = React.useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (message.startsWith('Error') || message.includes('required')) messageRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [message])
 
   useEffect(() => {
     loadPageData()
@@ -271,9 +281,12 @@ export default function AssignWorkoutPage() {
     setTeam('Varsity')
     setTitle('')
     setExercises([makeExercise()])
+    setCollapsedExercises([])
+    setLibrarySearch('')
   }
 
   function addExercise() {
+    setCollapsedExercises(exercises.map(exercise => exercise.id))
     setExercises((prev) => [...prev, makeExercise()])
   }
 
@@ -369,6 +382,9 @@ export default function AssignWorkoutPage() {
       })) || [makeExercise()]
 
     setExercises(rebuiltExercises.length > 0 ? rebuiltExercises : [makeExercise()])
+    setCollapsedExercises(rebuiltExercises.slice(1).map(exercise => exercise.id))
+    setLibrarySearch('')
+    setView('builder')
     setMessage(duplicate ? 'Template copied into draft. Choose a new date and save.' : 'Editing workout.')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -377,7 +393,7 @@ export default function AssignWorkoutPage() {
     e.preventDefault()
     setMessage('')
 
-    if (saving) return
+    if (saving || loading) return
     if (!date) { setMessage('Error: Choose a workout date.'); return }
     const invalidExercise = exercises.some(exercise => !exercise.name.trim()
       || !exercise.sets.length
@@ -390,6 +406,7 @@ export default function AssignWorkoutPage() {
             && (!Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))
       }))
     if (invalidExercise) {
+      setCollapsedExercises([])
       setMessage('Error: Enter a positive target for every set and select a max lift and percentage for percentage sets.')
       return
     }
@@ -469,7 +486,7 @@ export default function AssignWorkoutPage() {
 
     resetForm()
     await loadPageData()
-    setMessage('Workout saved successfully.')
+    setMessage(editingWorkoutId ? 'Workout updated successfully.' : 'Workout saved successfully.')
     } finally { setSaving(false) }
   }
 
@@ -496,383 +513,335 @@ export default function AssignWorkoutPage() {
     setMessage('Workout deleted.')
   }
 
-  const visibleWorkouts = savedWorkouts.filter(w => (activeFolder==='all' || (activeFolder==='unfiled' ? !folderLinks[w.id] : folderLinks[w.id]===activeFolder)) && (w.title+' '+w.team_level+' '+w.workout_date).toLowerCase().includes(search.toLowerCase()))
-  const week = Array.from({length:7},(_,i)=> {const d=new Date((weekStart || date || today)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10)})
+
+  const visibleWorkouts = savedWorkouts.filter(w =>
+    (activeFolder === 'all' || (activeFolder === 'unfiled' ? !folderLinks[w.id] : folderLinks[w.id] === activeFolder))
+    && (w.title + ' ' + w.team_level + ' ' + w.workout_date).toLowerCase().includes(search.trim().toLowerCase())
+  )
+  const week = Array.from({ length: 7 }, (_, i) => shiftDate(weekStart || date || today, i))
+  const totalSets = exercises.reduce((n, ex) => n + ex.sets.length, 0)
+  const allCollapsed = exercises.every(ex => collapsedExercises.includes(ex.id))
+  const existingForDate = savedWorkouts.find(w => w.workout_date === date && w.team_level === team && w.id !== editingWorkoutId)
+  const folderList = [{ id: 'all', name: 'All workouts' }, { id: 'unfiled', name: 'Unfiled' }, ...folders]
+  const categoryGroups = Array.from(exerciseOptions.reduce((groups, option) => {
+    const category = option.category?.trim() || 'Uncategorized'
+    const list = groups.get(category) || []
+    list.push(option)
+    groups.set(category, list)
+    return groups
+  }, new Map<string, ExerciseOption[]>()).entries()).sort(([a], [b]) => a.localeCompare(b))
+
+  function chooseMode(exercise: WorkoutExercise, value: string) {
+    const mode = measurementType(value)
+    if (mode === exercise.mode) return
+    if (exercise.sets.some(s => s.targetReps.trim() || s.percent.trim()) &&
+      !window.confirm('Changing the measurement type resets the sets for this exercise. Continue?')) return
+    setExercises(prev => prev.map(ex => ex.id === exercise.id ? { ...ex, mode, sets: [makeSet(1)] } : ex))
+  }
+
+  function changeExerciseDetails(id: string, field: 'description' | 'videoUrl', value: string) {
+    setExercises(prev => prev.map(ex => ex.id === id ? { ...ex, [field]: value } : ex))
+  }
+
+  function testDraft() {
+    if (exercises.some(ex => !ex.name.trim() || !ex.sets.length || ex.sets.some(set => {
+      const target = Number(set.targetReps)
+      return !Number.isFinite(target) || target <= 0 || (ex.mode !== 'distance' && !Number.isInteger(target))
+    }))) {
+      setMessage('Error: Select exercises and enter a positive target for every set.')
+      return
+    }
+    try {
+      localStorage.setItem('eagle-mixed-workout-demo-v1', JSON.stringify(exercises.map(ex => ({
+        name: ex.name, mode: ex.mode, description: ex.description,
+        videoUrl: safeExerciseVideoUrl(ex.videoUrl), sets: ex.sets.map(set => ({ target: Number(set.targetReps) }))
+      }))))
+      window.location.assign('/workout-demo')
+    } catch { setMessage('Error saving local test draft.') }
+  }
+
   return (
-    <div style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: '100vh', color: '#14233c' }}>
-      <h1 style={{ marginBottom: 8 }}>Daily Workout Builder</h1>
-      <p style={{ color: '#536278', marginBottom: 20 }}>
-        Build a custom workout for a specific team and date using your exercise library and max percentages.
-      </p>
-
-      <div style={panelStyle}><h2 style={{marginTop:0}}>Training calendar · 7-day view</h2><label style={labelStyle}>Start date <input type="date" value={weekStart || date} onChange={e=>setWeekStart(e.target.value)} style={{...inputStyle,width:'auto'}} /></label><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,145px),1fr))',gap:8}}>{week.map(day=><div key={day} style={{...exercisePreviewStyle,borderColor:day===date?'#d6a62c':'#dbe1e9'}}><strong>{day}</strong>{savedWorkouts.filter(w=>w.workout_date===day && w.team_level===team).map(w=><button key={w.id} type="button" onClick={()=>startEditWorkout(w)} style={{...secondaryButtonStyle,display:'block',width:'100%',marginTop:6}}>{w.title}</button>)}<button type="button" onClick={()=>{if(editingWorkoutId){setEditingWorkoutId(null)}setDate(day);setMessage('Draft date selected. Save to schedule.')}} style={{...secondaryButtonStyle,marginTop:6}}>Use date</button></div>)}</div></div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,480px),1fr))',gap:16,alignItems:'start'}}>
-      <div style={panelStyle}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 12,
-          }}
-        >
-          <h2 style={{ margin: 0 }}>
-            {editingWorkoutId ? 'Edit Daily Workout' : 'Create Daily Workout'}
-          </h2>
-
-          {editingWorkoutId && (
-            <button type="button" onClick={resetForm} style={secondaryButtonStyle}>
-              Cancel Edit
-            </button>
-          )}
+    <section className="wb">
+      <header className="wb-header">
+        <div>
+          <div className="wb-brand">Eagle Strength</div>
+          <h1>Daily Workout Builder</h1>
         </div>
+        <a className="wb-btn wb-on-navy" href="/admin/exercises">Exercise library ↗</a>
+      </header>
 
-        <form onSubmit={saveWorkout}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))',
-              gap: 12,
-              marginBottom: 16,
-            }}
-          >
-            <div>
-              <label style={labelStyle}>Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                style={inputStyle}
-              />
+      <nav className="wb-tabs" aria-label="Workout workspace">
+        <button type="button" aria-pressed={view === 'builder'} onClick={() => setView('builder')}>
+          Build workout{editingWorkoutId ? ' · editing' : ''}
+        </button>
+        <button type="button" aria-pressed={view === 'library'} onClick={() => setView('library')}>
+          Saved workouts <span className="wb-count">{savedWorkouts.length}</span>
+        </button>
+        <a href="/admin/calendar">Team calendar ↗</a>
+      </nav>
+
+      {message && <div ref={messageRef} role={message.startsWith('Error') || message.includes('required') ? 'alert' : 'status'}
+        className={'wb-message ' + (message.startsWith('Error') || message.includes('required') ? 'wb-error' : '')}>{message}</div>}
+
+      {view === 'builder' ? (
+        <form id="daily-workout-form" onSubmit={saveWorkout} className="wb-builder">
+          <section className="wb-sheet wb-meta">
+            <div className="wb-section-heading">
+              <h2>{editingWorkoutId ? 'Edit workout' : 'New workout'}</h2>
+              <button type="button" className="wb-text" disabled={saving} onClick={() => {
+                if (editingWorkoutId || title.trim() || exercises.some(ex => ex.name || ex.sets.some(s => s.targetReps))) {
+                  if (!window.confirm('Clear the current draft? Saved workouts will not be changed.')) return
+                }
+                resetForm(); setMessage('')
+              }}>{editingWorkoutId ? 'Cancel edit' : 'Clear draft'}</button>
             </div>
-
-            <div>
-              <label style={labelStyle}>Team</label>
-              <select value={team} onChange={(e) => setTeam(e.target.value)} style={inputStyle}>
-                <option value="Varsity">Varsity</option>
-                <option value="JV">JV</option>
-                <option value="Freshman">Freshman</option>
-              </select>
+            <div className="wb-meta-grid">
+              <label>Workout title<input value={title} onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Upper Body / Speed" autoComplete="off" /></label>
+              <label>Date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+              <label>Team<select value={team} onChange={e => setTeam(e.target.value)}>
+                <option value="Varsity">Varsity</option><option value="JV">JV</option><option value="Freshman">Freshman</option>
+                {!['Varsity', 'JV', 'Freshman'].includes(team) && <option value={team}>{team}</option>}
+              </select></label>
             </div>
-
-            <div>
-              <label style={labelStyle}>Workout Title</label>
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Example: Upper Body / Speed"
-                style={inputStyle}
-              />
+            {existingForDate && <div className="wb-existing">
+              <span><strong>{existingForDate.title}</strong> is already scheduled for this team and date.</span>
+              <button type="button" className="wb-btn" onClick={() => startEditWorkout(existingForDate)}>Edit scheduled workout</button>
+            </div>}
+            <div className="wb-week-toggle">
+              <button type="button" className="wb-text" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(v => !v)}>
+                {calendarOpen ? '▾ Hide training week' : '▸ Show training week'}
+              </button>
+              <span className="wb-muted">{date ? shortDate(date) : 'No date selected'} · {team}</span>
             </div>
-          </div>
-
-          <label style={labelStyle}>Filter exercise library<input value={librarySearch} onChange={e=>setLibrarySearch(e.target.value)} placeholder="Search exercise or category" style={inputStyle}/></label>
-          <div style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
-            {exercises.map((exercise) => (
-              <div key={exercise.id} style={exerciseCardStyle}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr auto',
-                    gap: 10,
-                    marginBottom: 12,
-                    alignItems: 'center',
-                  }}
-                >
-                  <select
-                    value={exercise.name}
-                    onChange={(e) => updateExerciseName(exercise.id, e.target.value)}
-                    style={inputStyle}
-                  >
-                    <option value="">Select exercise</option>
-                    {exerciseOptions.filter(option=>option.name===exercise.name || (option.name+' '+(option.category||'')).toLowerCase().includes(librarySearch.toLowerCase())).map((option) => (
-                      <option key={option.id} value={option.name}>
-                        {option.name}{option.category ? ` (${option.category})` : ''}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => removeExercise(exercise.id)}
-                    style={deleteButtonStyle}
-                  >
-                    Remove Exercise
-                  </button>
-                </div>
-
-                <label style={labelStyle}>Measurement type<select style={inputStyle} value={exercise.mode} onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,mode:measurementType(e.target.value),sets:[makeSet(1)]}:ex))}>{Object.entries(measurementTypes).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>
-                <label style={labelStyle}>Coaching instructions<textarea style={inputStyle} value={exercise.description} onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,description:e.target.value}:ex))}/></label>
-                <label style={labelStyle}>Exercise demonstration video (optional)<input type="url" value={exercise.videoUrl} placeholder="https://www.youtube.com/watch?v=…" onChange={e=>setExercises(prev=>prev.map(ex=>ex.id===exercise.id?{...ex,videoUrl:e.target.value}:ex))} style={{...inputStyle,marginTop:4}}/></label>
-                {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{...assignLinkStyle,padding:'6px 10px',marginBottom:10}}>Preview video ↗</a>}
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {exercise.sets.map((set) => (
-                    <div
-                      key={set.id}
-                      style={{
-                        border: '1px solid #3f3f46',
-                        borderRadius: 10,
-                        padding: 12,
-                        backgroundColor: '#ffffff',
-                      }}
-                    >
-                      <div style={{ marginBottom: 10, fontWeight: 700 }}>Set {set.setNumber}</div>
-
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 105px), 1fr))',
-                          gap: 10,
-                          alignItems: 'center',
-                        }}
-                      >
-                        <input
-                          value={set.targetReps}
-                          onChange={(e) =>
-                            updateSetField(exercise.id, set.id, 'targetReps', e.target.value)
-                          }
-                          aria-label={exercise.mode==='timed'||exercise.mode==='duration'?'Seconds':exercise.mode==='distance'?'Yards':'Target reps'}
-                          placeholder={exercise.mode==='timed'||exercise.mode==='duration'?'Seconds':exercise.mode==='distance'?'Yards':'Target reps'}
-                          style={inputStyle}
-                        />
-
-                        {exercise.mode==='weighted' && <><input
-                          value={set.percent}
-                          onChange={(e) =>
-                            updateSetField(exercise.id, set.id, 'percent', e.target.value)
-                          }
-                          placeholder="Percent (optional)"
-                          style={inputStyle}
-                        />
-
-                        <select
-                          value={set.useMax ? 'yes' : 'no'}
-                          onChange={(e) =>
-                            updateSetField(exercise.id, set.id, 'useMax', e.target.value === 'yes')
-                          }
-                          style={inputStyle}
-                        >
-                          <option value="no">No Max</option>
-                          <option value="yes">Use Max</option>
-                        </select>
-
-                        <select
-                          value={set.maxLift}
-                          onChange={(e) =>
-                            updateSetField(exercise.id, set.id, 'maxLift', e.target.value)
-                          }
-                          style={inputStyle}
-                          disabled={!set.useMax}
-                        >
-                          <option value="">Choose max lift</option>
-                          {MAIN_LIFTS.map((lift) => (
-                            <option key={lift} value={lift}>
-                              {lift}
-                            </option>
-                          ))}
-                        </select>
-
-                        </>}
-                        <button
-                          type="button"
-                          onClick={() => removeSet(exercise.id, set.id)}
-                          style={smallDeleteButtonStyle}
-                        >
-                          X
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ marginTop: 12 }}>
-                  <button type="button" disabled={exercise.mode==='duration'} onClick={() => addSet(exercise.id)} style={buttonStyle}>
-                    Add Set
-                  </button>
-                </div>
+            {calendarOpen && <div className="wb-week">
+              <div className="wb-week-tools">
+                <button type="button" className="wb-square" aria-label="Previous seven days" onClick={() => setWeekStart(shiftDate(week[0], -7))}>‹</button>
+                <label className="wb-week-date">Week starting<input type="date" value={week[0]} onChange={e => setWeekStart(e.target.value)} /></label>
+                <button type="button" className="wb-square" aria-label="Next seven days" onClick={() => setWeekStart(shiftDate(week[0], 7))}>›</button>
               </div>
-            ))}
-          </div>
+              <div className="wb-days">
+                {week.map(day => {
+                  const scheduled = savedWorkouts.filter(w => w.workout_date === day && w.team_level === team)
+                  return <div key={day} className={'wb-day ' + (day === date ? 'wb-day-selected' : '')}>
+                    <button type="button" className="wb-day-date" aria-pressed={day === date} aria-label={(editingWorkoutId && day !== date ? 'Copy draft to ' : 'Use date ') + shortDate(day)} onClick={() => {
+                      if (editingWorkoutId && day !== date) setEditingWorkoutId(null)
+                      setDate(day); setMessage('Draft date selected. Save to schedule.')
+                    }}><span>{weekday(day)}</span><strong>{day.slice(8)}</strong><small>{shortMonth(day)}</small></button>
+                    {scheduled.map(w => <button type="button" key={w.id} className="wb-scheduled" title={w.title} onClick={() => startEditWorkout(w)}>{w.title}</button>)}
+                    {!scheduled.length && <span className="wb-muted wb-day-empty">Open</span>}
+                  </div>
+                })}
+              </div>
+            </div>}
+          </section>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" onClick={addExercise} style={buttonStyle}>
-              Add Exercise
-            </button>
+          <section className="wb-sheet wb-exercises">
+            <div className="wb-section-heading wb-exercises-heading">
+              <div><h2>Exercises <span className="wb-count">{exercises.length}</span></h2></div>
+              <div className="wb-tools">
+                {exercises.length > 1 && <button className="wb-text" type="button" onClick={() => setCollapsedExercises(allCollapsed ? [] : exercises.map(ex => ex.id))}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>}
+                <button type="button" className="wb-btn wb-primary" onClick={addExercise}>+ Add exercise</button>
+              </div>
+            </div>
+            <div className="wb-filter">
+              <label>Find exercises<input value={librarySearch} onChange={e => setLibrarySearch(e.target.value)}
+                placeholder="Search by name or category" /></label>
+              {librarySearch && <button type="button" className="wb-text" onClick={() => setLibrarySearch('')}>Clear</button>}
+              <a href="/admin/exercises" className="wb-mobile-library-link">Library ↗</a>
+            </div>
+            {loading && <p className="wb-muted wb-loading" role="status">Loading exercise library…</p>}
+            {!loading && !exerciseOptions.length && <p className="wb-muted wb-loading">No library exercises found. <a href="/admin/exercises">Add an exercise to the library.</a></p>}
 
-            <button type="button" style={buttonStyle} onClick={()=>{if(exercises.some(ex=>!ex.name.trim()||ex.sets.some(set=>!Number.isInteger(Number(set.targetReps))||Number(set.targetReps)<=0))){setMessage('Error: Select exercises and enter a positive whole-number target for every set.');return}try{localStorage.setItem('eagle-mixed-workout-demo-v1',JSON.stringify(exercises.map(ex=>({name:ex.name,mode:ex.mode,description:ex.description,videoUrl:safeExerciseVideoUrl(ex.videoUrl),sets:ex.sets.map(set=>({target:Number(set.targetReps)}))}))));window.location.assign('/workout-demo')}catch{setMessage('Error saving local test draft.')}}}>Test draft (no live data)</button>
-            <button type="submit" disabled={saving} style={{...buttonStyle,backgroundColor:"#eab83e",color:"#10233f"}}>
-              {editingWorkoutId ? 'Save Changes' : 'Save Workout'}
-            </button>
+            <div className="wb-exercise-list">
+              {exercises.map((exercise, idx) => {
+                const expanded = !collapsedExercises.includes(exercise.id)
+                const weighted = exercise.mode === 'weighted'
+                const targetLabel = exercise.mode === 'distance' ? 'Yards' : exercise.mode === 'timed' || exercise.mode === 'duration' ? 'Seconds' : 'Reps'
+                const legacyName = exercise.name && !exerciseOptions.some(option => option.name === exercise.name)
+                const filter = librarySearch.trim().toLowerCase()
+                return (
+                  <article key={exercise.id} className={'wb-exercise ' + (expanded ? 'wb-expanded' : '')}>
+                    <div className="wb-exercise-row">
+                      <button type="button" className="wb-expand wb-square" aria-label={(expanded ? 'Collapse ' : 'Expand ') + (exercise.name || 'exercise ' + (idx + 1))}
+                        aria-expanded={expanded} onClick={() => setCollapsedExercises(prev => expanded ? [...prev, exercise.id] : prev.filter(id => id !== exercise.id))}>
+                        {expanded ? '▾' : '▸'}
+                      </button>
+                      <span className="wb-order">{String(idx + 1).padStart(2, '0')}</span>
+                      <div className="wb-exercise-name">
+                        <select aria-label={'Exercise ' + (idx + 1)} value={exercise.name} onChange={e => {
+                          updateExerciseName(exercise.id, e.target.value)
+                          setCollapsedExercises(prev => prev.filter(id => id !== exercise.id))
+                        }}>
+                          <option value="">Select exercise</option>
+                          {legacyName && <option value={exercise.name}>{exercise.name} (saved exercise)</option>}
+                          {categoryGroups.map(([category, options]) => {
+                            const matches = options.filter(option => option.name === exercise.name || (option.name + ' ' + category).toLowerCase().includes(filter))
+                            return matches.length ? <optgroup label={category} key={category}>{matches.map(option =>
+                              <option key={option.id} value={option.name}>{option.name}</option>
+                            )}</optgroup> : null
+                          })}
+                        </select>
+                        {!expanded && <small className="wb-prescription">{summarizeExercise(exercise)}</small>}
+                      </div>
+                      <select aria-label={'Measurement type for exercise ' + (idx + 1)} className="wb-mode" value={exercise.mode} onChange={e => chooseMode(exercise, e.target.value)}>
+                        {Object.entries(measurementTypes).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                      </select>
+                      <button type="button" className="wb-square wb-remove" aria-label={'Remove ' + (exercise.name || 'exercise ' + (idx + 1))}
+                        title="Remove exercise" onClick={() => removeExercise(exercise.id)}>×</button>
+                    </div>
+                    {expanded && <div className="wb-exercise-body">
+                      <div className={'wb-set-grid wb-set-head ' + (weighted ? 'wb-weighted' : 'wb-simple')}>
+                        <span>Set</span><span>{targetLabel}</span>{weighted && <><span>Loading</span><span>% max</span><span>Max lift</span></>}<span></span>
+                      </div>
+                      {exercise.sets.map(set => (
+                        <div key={set.id} className={'wb-set-grid wb-set ' + (weighted ? 'wb-weighted' : 'wb-simple')}>
+                          <span className="wb-set-number">{set.setNumber}</span>
+                          <label><span className="wb-mobile-label">{targetLabel}</span><input inputMode={exercise.mode === 'distance' ? 'decimal' : 'numeric'} aria-label={'Set ' + set.setNumber + ' ' + targetLabel.toLowerCase()}
+                            value={set.targetReps} placeholder="—" onChange={e => updateSetField(exercise.id, set.id, 'targetReps', e.target.value)} /></label>
+                          {weighted && <>
+                            <label><span className="wb-mobile-label">Loading</span><select aria-label={'Set ' + set.setNumber + ' loading'} value={set.useMax ? 'yes' : 'no'} onChange={e => updateSetField(exercise.id, set.id, 'useMax', e.target.value === 'yes')}>
+                              <option value="no">No max</option><option value="yes">% of max</option>
+                            </select></label>
+                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">% max</span><input inputMode="decimal" aria-label={'Set ' + set.setNumber + ' percent of max'} disabled={!set.useMax}
+                              value={set.percent} placeholder="—" onChange={e => updateSetField(exercise.id, set.id, 'percent', e.target.value)} /></label>
+                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">Max lift</span><select aria-label={'Set ' + set.setNumber + ' max lift'} value={set.maxLift}
+                              disabled={!set.useMax} onChange={e => updateSetField(exercise.id, set.id, 'maxLift', e.target.value)}>
+                              <option value="">Choose lift</option>
+                              {MAIN_LIFTS.map(lift => <option key={lift} value={lift}>{lift}</option>)}
+                              {set.maxLift && !MAIN_LIFTS.includes(set.maxLift) && <option value={set.maxLift}>{set.maxLift}</option>}
+                            </select></label>
+                          </>}
+                          <button type="button" className="wb-square wb-remove wb-remove-set" aria-label={'Remove set ' + set.setNumber} title="Remove set"
+                            onClick={() => removeSet(exercise.id, set.id)}>×</button>
+                        </div>
+                      ))}
+                      <div className="wb-exercise-actions">
+                        <button type="button" className="wb-text" disabled={exercise.mode === 'duration'} onClick={() => addSet(exercise.id)}>+ Add set</button>
+                        <details className="wb-instructions">
+                          <summary>Coaching instructions &amp; video{exercise.description || exercise.videoUrl ? ' · saved' : ''}</summary>
+                          <div className="wb-detail-fields">
+                            <label>Coaching instructions<textarea rows={2} value={exercise.description} onChange={e => changeExerciseDetails(exercise.id, 'description', e.target.value)} /></label>
+                            <label>Demo video<input type="url" value={exercise.videoUrl} placeholder="https://…" onChange={e => changeExerciseDetails(exercise.id, 'videoUrl', e.target.value)} /></label>
+                            {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer">Preview video ↗</a>}
+                          </div>
+                        </details>
+                      </div>
+                    </div>}
+                  </article>
+                )
+              })}
+            </div>
+            <button type="button" className="wb-add-row" onClick={addExercise}>+ Add another exercise</button>
+          </section>
+
+          <div className="wb-savebar">
+            <span className="wb-save-summary"><strong>{exercises.length}</strong> {exercises.length === 1 ? 'exercise' : 'exercises'} <span>·</span> <strong>{totalSets}</strong> {totalSets === 1 ? 'set' : 'sets'}</span>
+            <div className="wb-tools">
+              <button type="button" className="wb-text" onClick={testDraft} disabled={saving}>Test draft</button>
+              <button type="submit" className="wb-btn wb-gold" disabled={saving || loading}>{saving ? 'Saving…' : editingWorkoutId ? 'Save changes' : 'Save workout'}</button>
+            </div>
           </div>
         </form>
-
-        {message && (
-          <p style={{ marginTop: 16, color: message.startsWith('Error') ? '#a61b1b' : '#166534' }}>
-            {message}
-          </p>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Saved workouts & reusable templates</h2><p style={{fontSize:12,color:'#536278'}}>Folders are saved in Supabase and shared with approved coaches. Moving a workout does not duplicate it.</p>
-        <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}><input aria-label="New folder name" value={folderName} maxLength={80} onChange={e=>setFolderName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();createFolder()}}} placeholder="New folder name" style={{...inputStyle,flex:'1 1 160px',width:'auto'}}/><button type="button" disabled={!foldersReady||folderBusy} onClick={createFolder} style={{...buttonStyle,background:'#eab83e'}}>+ New folder</button></div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8,marginBottom:12}}>
-        {[{id:'all',name:'All workouts'},{id:'unfiled',name:'Unfiled'},...folders].map(f=><div key={f.id} onDragOver={e=>{if(f.id!=='all'&&dragId.current){e.preventDefault();setDropFolder(f.id)}}} onDragLeave={()=>setDropFolder(null)} onDrop={e=>{e.preventDefault();if(f.id!=='all'&&dragId.current)moveWorkout(dragId.current,f.id==='unfiled'?'':f.id);dragId.current=null;setDropFolder(null)}} style={{border:'1px solid '+(activeFolder===f.id||dropFolder===f.id?'#b58b24':'#dbe1e9'),background:activeFolder===f.id||dropFolder===f.id?'#fff4d1':'#f8fafc',borderRadius:8,padding:8}}>
-          <button type="button" aria-pressed={activeFolder===f.id} onClick={()=>setActiveFolder(f.id)} style={{...buttonStyle,border:0,background:'transparent',padding:4,width:'100%',textAlign:'left',overflowWrap:'anywhere'}}>📁 {f.name} <span style={{color:'#536278',fontSize:12}}>({savedWorkouts.filter(w=>f.id==='all'||(f.id==='unfiled'?!folderLinks[w.id]:folderLinks[w.id]===f.id)).length})</span></button>
-          {f.id!=='all'&&f.id!=='unfiled'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" disabled={!foldersReady||folderBusy} onClick={()=>renameFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Rename</button><button type="button" disabled={!foldersReady||folderBusy} onClick={()=>removeFolder(f.id)} style={{...secondaryButtonStyle,padding:4,fontSize:12}}>Remove folder</button></div>}
-        </div>)}</div>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" disabled={folderBusy} onClick={()=>void loadFolders()} style={secondaryButtonStyle}>Refresh shared folders</button>{legacyFolders&&<button type="button" disabled={!foldersReady||folderBusy||loading} onClick={()=>void importLocalFolders()} style={secondaryButtonStyle}>Import browser folders</button>}</div>
-        <p role="status" style={{fontSize:13,color:'#536278'}}>{folderNotice||'Drag a workout card to a folder, or use its folder selector.'}</p><input aria-label="Search saved workouts" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title, team or date" style={{...inputStyle,marginBottom:12}}/>
-
-        {loading && <p>Loading workouts...</p>}
-
-        {!loading && savedWorkouts.length === 0 && (
-          <p style={{ color: '#536278' }}>No saved workouts yet.</p>
-        )}
-
-        {!loading && savedWorkouts.length > 0 && visibleWorkouts.length===0 && <p>No workouts in this view.</p>}
-        {!loading && savedWorkouts.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap: 10 }}>
-            {visibleWorkouts.map((workout) => (
-              <div key={workout.id} style={savedWorkoutCardStyle} draggable onDragStart={e=>{dragId.current=workout.id;e.dataTransfer.setData("text/plain",workout.id);e.dataTransfer.effectAllowed="move"}} onDragEnd={()=>{dragId.current=null;setDropFolder(null)}}>
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 20, fontWeight: 700 }}>{workout.title}</div>
-                  <div style={{ color: '#536278' }}>
-                    {workout.team_level} • {workout.workout_date}
+      ) : (
+        <section className="wb-sheet wb-library">
+          <div className="wb-section-heading">
+            <div><h2>Saved workouts</h2><p className="wb-muted">Find a workout to edit, assign, or reuse.</p></div>
+            <button type="button" className="wb-btn" aria-expanded={manageFolders} onClick={() => setManageFolders(v => !v)}>{manageFolders ? 'Close folders' : 'Manage folders'}</button>
+          </div>
+          <div className="wb-library-tools">
+            <label>Search workouts<input aria-label="Search saved workouts" value={search} onChange={e => setSearch(e.target.value)} placeholder="Title, team or date" /></label>
+            <label>Folder<select aria-label="Filter by folder" value={activeFolder} onChange={e => setActiveFolder(e.target.value)}>
+              {folderList.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select></label>
+          </div>
+          {manageFolders && <section className="wb-folder-manager">
+            <div className="wb-folder-form"><label>New folder<input aria-label="New folder name" value={folderName} maxLength={80} onChange={e => setFolderName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void createFolder() } }} placeholder="Folder name" /></label>
+              <button type="button" className="wb-btn wb-primary" disabled={!foldersReady || folderBusy} onClick={createFolder}>+ Create folder</button>
+              <button type="button" className="wb-btn" disabled={folderBusy} onClick={() => void loadFolders()}>Refresh</button>
+              {legacyFolders && <button type="button" className="wb-btn" disabled={!foldersReady || folderBusy || loading} onClick={() => void importLocalFolders()}>Import browser folders</button>}
+            </div>
+            {folders.length ? folders.map(f => <div className="wb-folder-row" key={f.id}>
+              <strong>{f.name}</strong><span className="wb-muted">{savedWorkouts.filter(w => folderLinks[w.id] === f.id).length} workouts</span>
+              <button type="button" className="wb-text" disabled={!foldersReady || folderBusy} onClick={() => renameFolder(f.id)}>Rename</button>
+              <button type="button" className="wb-text wb-danger-text" disabled={!foldersReady || folderBusy} onClick={() => removeFolder(f.id)}>Remove</button>
+            </div>) : <p className="wb-muted">No shared folders yet.</p>}
+          </section>}
+          <div className="wb-folder-strip" aria-label="Workout folders">
+            {folderList.map(f => <button type="button" key={f.id} aria-pressed={activeFolder === f.id}
+              className={'wb-folder-pill ' + (dropFolder === f.id ? 'wb-drop' : '')}
+              onClick={() => setActiveFolder(f.id)}
+              onDragOver={e => { if (f.id !== 'all' && dragId.current) { e.preventDefault(); setDropFolder(f.id) } }}
+              onDragLeave={() => setDropFolder(null)}
+              onDrop={e => { e.preventDefault(); if (f.id !== 'all' && dragId.current) void moveWorkout(dragId.current, f.id === 'unfiled' ? '' : f.id); dragId.current = null; setDropFolder(null) }}>
+              {f.name} <span>{savedWorkouts.filter(w => f.id === 'all' || (f.id === 'unfiled' ? !folderLinks[w.id] : folderLinks[w.id] === f.id)).length}</span>
+            </button>)}
+          </div>
+          {folderNotice && <p role="status" className="wb-folder-notice">{folderNotice}</p>}
+          {loading ? <p className="wb-empty" role="status">Loading workouts…</p> : !visibleWorkouts.length ? <p className="wb-empty">{savedWorkouts.length ? 'No workouts match this view.' : 'No saved workouts yet.'}</p> :
+            <div className="wb-library-list">
+              {visibleWorkouts.map(workout => (
+                <article className="wb-saved-row" key={workout.id} draggable
+                  onDragStart={e => { dragId.current = workout.id; e.dataTransfer.setData('text/plain', workout.id); e.dataTransfer.effectAllowed = 'move' }}
+                  onDragEnd={() => { dragId.current = null; setDropFolder(null) }}>
+                  <div className="wb-saved-main">
+                    <div className="wb-saved-info">
+                      <strong>{workout.title}</strong>
+                      <small>{shortDate(workout.workout_date)} · {workout.team_level} · {workout.workout_data?.exercises?.length || 0} exercises</small>
+                    </div>
+                    <div className="wb-saved-actions">
+                      <button type="button" className="wb-btn" onClick={() => startEditWorkout(workout)}>Edit</button>
+                      <button type="button" className="wb-btn" onClick={() => startEditWorkout(workout, true)}>Use template</button>
+                      <a className="wb-btn wb-primary" href={'/admin/assignments?workoutId=' + encodeURIComponent(workout.id)}>Assign</a>
+                    </div>
                   </div>
-                </div>
-
-                <label style={{...labelStyle,fontSize:13}}>Move to folder<select disabled={!foldersReady||folderBusy} value={folderLinks[workout.id]||""} onChange={e=>moveWorkout(workout.id,e.target.value)} style={{...inputStyle,marginTop:4}}><option value="">Unfiled</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><details style={{marginBottom:12}}><summary style={{cursor:'pointer'}}>View exercises</summary><div style={{ display: 'grid', gap: 6, marginTop:8 }}>
-                  {workout.workout_data?.exercises?.map((exercise, index) => (
-                    <div key={index} style={exercisePreviewStyle}>
-                      <div style={{ fontWeight: 700 }}>{exercise.name}</div>
-                      {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{color:'#10233f',fontSize:13}}>Watch demonstration ↗</a>}
-                      <div style={{ color: '#536278' }}>
-                        {exercise.sets
-                          .map((set) => {
-                            return formatSetTarget(set, measurementType(exercise.mode))
-                          })
-                          .join(' | ')}
+                  <details className="wb-saved-details">
+                    <summary>Exercises &amp; options</summary>
+                    <div className="wb-saved-detail-body">
+                      <div className="wb-saved-prescriptions">
+                        {(workout.workout_data?.exercises || []).map((exercise, idx) => <div key={idx} className="wb-preview-exercise">
+                          <strong>{exercise.name}</strong>
+                          <span>{(exercise.sets || []).map(set => formatSetTarget(set, measurementType(exercise.mode))).join(' · ')}</span>
+                          {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer">Video ↗</a>}
+                        </div>)}
+                      </div>
+                      <div className="wb-saved-footer">
+                        <label>Move to folder<select disabled={!foldersReady || folderBusy} value={folderLinks[workout.id] || ''} onChange={e => void moveWorkout(workout.id, e.target.value)}>
+                          <option value="">Unfiled</option>{folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                        </select></label>
+                        <button type="button" className="wb-text wb-danger-text" onClick={() => deleteWorkout(workout.id)}>Delete workout</button>
                       </div>
                     </div>
-                  ))}
-                </div></details>
-
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-  <a
-    href={`/admin/assignments?workoutId=${workout.id}`}
-    style={assignLinkStyle}
-  >
-    Assign Workout
-  </a>
-
-  <button onClick={() => startEditWorkout(workout,true)} style={buttonStyle}>Use as template</button>
-  <button onClick={() => startEditWorkout(workout)} style={buttonStyle}>
-    Edit Workout
-  </button>
-
-  <button onClick={() => deleteWorkout(workout.id)} style={deleteButtonStyle}>
-    Delete Workout
-  </button>
-</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      </div>
-    </div>
+                  </details>
+                </article>
+              ))}
+            </div>}
+        </section>
+      )}
+    </section>
   )
 }
 
-const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
-  borderRadius: 12,
-  padding: 16,
-  marginBottom: 20,
-  backgroundColor: '#ffffff',
+function shiftDate(value: string, days: number) {
+  const d = new Date(value + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
 }
-
-const exerciseCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#ffffff',
+function formatDate(value: string, options: Intl.DateTimeFormatOptions) {
+  const d = new Date(value + 'T12:00:00Z')
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
 }
-
-const savedWorkoutCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#ffffff',
-}
-
-const exercisePreviewStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
-  borderRadius: 10,
-  padding: 12,
-  backgroundColor: '#ffffff',
-}
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  marginBottom: 6,
-  color: '#536278',
-}
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: 10,
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#ffffff',
-  color: '#14233c',
-}
-
-const buttonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#ffffff',
-  color: '#14233c',
-  cursor: 'pointer',
-}
-
-const secondaryButtonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#ffffff',
-  color: '#14233c',
-  cursor: 'pointer',
-}
-
-const deleteButtonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #991b1b',
-  backgroundColor: '#991b1b',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-const assignLinkStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #2563eb',
-  backgroundColor: '#10233f',
-  color: '#ffffff',
-  cursor: 'pointer',
-  textDecoration: 'none',
-  display: 'inline-block',
-}
-const smallDeleteButtonStyle: React.CSSProperties = {
-  padding: '10px 12px',
-  borderRadius: 8,
-  border: '1px solid #991b1b',
-  backgroundColor: '#991b1b',
-  color: '#ffffff',
-  cursor: 'pointer',
+function shortDate(value: string) { return formatDate(value, { month: 'short', day: 'numeric', year: 'numeric' }) }
+function weekday(value: string) { return formatDate(value, { weekday: 'short' }) }
+function shortMonth(value: string) { return formatDate(value, { month: 'short' }) }
+function summarizeExercise(exercise: WorkoutExercise) {
+  const validSets = exercise.sets.filter(set => set.targetReps.trim())
+  if (!validSets.length) return exercise.sets.length + (exercise.sets.length === 1 ? ' set · target not entered' : ' sets · targets not entered')
+  const targets = validSets.map(set => set.targetReps + ' ' + measurementUnit(exercise.mode) +
+    (exercise.mode === 'weighted' && set.useMax && set.percent ? ' @ ' + set.percent + '%' : ''))
+  if (validSets.length === exercise.sets.length && targets.every(target => target === targets[0])) {
+    return exercise.sets.length + ' × ' + targets[0]
+  }
+  return exercise.sets.length + ' sets · ' + targets.slice(0, 3).join(' / ') + (targets.length > 3 ? ' / …' : '')
 }

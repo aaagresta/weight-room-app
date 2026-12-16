@@ -136,6 +136,7 @@ export default function CoachesPage() {
     setCoaches(merged)
     await loadCoachImages(merged)
     setLoading(false)
+    return merged
   }
 
   async function createCoach(e: React.FormEvent<HTMLFormElement>) {
@@ -178,7 +179,11 @@ export default function CoachesPage() {
       setCreatePassword('')
       setShowCreate(false)
       setSearch('')
-      await loadCoaches()
+      const refreshed = await loadCoaches()
+      if (typeof data.profileId !== 'string' || !refreshed?.some((coach) => coach.profile_id === data.profileId)) {
+        setMessage(`${newCoach}'s login was created, but the refreshed coach list could not be verified. Refresh the page before trying again.`)
+        return
+      }
       setSuccess(`${newCoach}'s coach account is ready. Share the sign-in details securely.`)
     } catch {
       setMessage('Account creation could not be confirmed. Refresh the coach list before retrying.')

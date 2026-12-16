@@ -54,7 +54,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // app_metadata can only be assigned by trusted Auth admin APIs.
-    // The database trigger atomically populates both profiles and coaches.
+    // The durable marker identifies the intended coach if provisioning needs repair.
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,
@@ -78,11 +78,37 @@ Deno.serve(async (req: Request) => {
     }
     if (!data.user) return json({ error: 'Account creation could not be confirmed.' }, 500)
 
-    const { data: coach, error: coachError } = await admin.from('coaches')
-      .select('profile_id').eq('profile_id', data.user.id).maybeSingle()
-    if (coachError || !coach) {
+    // Mark a new pending profile as a coach request before finalization. If the
+    // second step fails, the approval page will not mistake it for a player.
+    const { error: stageError } = await admin.from('profiles').update({
+      full_name: fullName, email, requested_role: 'coach',
+    }).eq('id', data.user.id).eq('role', 'player').eq('approval_status', 'pending').is('athlete_id', null)
+    if (stageError) console.error('Could not stage pending coach request:', stageError.code)
+
+    // Auth creation is complete. Explicitly save both app records in one
+    // transaction rather than assuming Auth inserts metadata in one step.
+    const { data: finalizedId, error: finalizeError } = await admin.rpc('finalize_eagle_strength_coach', {
+      p_user_id: data.user.id,
+      p_creator_id: user.id,
+      p_full_name: fullName,
+      p_email: email,
+      p_coaching_position: position || null,
+    })
+    if (finalizeError || finalizedId !== data.user.id) {
+      console.error('Coach profile finalization failed:', finalizeError?.code ?? 'missing result')
+      // Do not delete a login or silently approve it as a player on failure.
+      return json({ error: 'Login created, but staff setup failed. Do not register or approve this login as a player; check Account Approvals for a coach request.' }, 500)
+    }
+
+    const [savedProfile, savedCoach] = await Promise.all([
+      admin.from('profiles').select('role, approval_status, requested_role').eq('id', data.user.id).single(),
+      admin.from('coaches').select('profile_id').eq('profile_id', data.user.id).single(),
+    ])
+    if (savedProfile.error || savedCoach.error || !savedCoach.data ||
+      savedProfile.data?.role !== 'admin' || savedProfile.data?.approval_status !== 'approved' ||
+      savedProfile.data?.requested_role !== 'coach') {
       console.error('Coach account provisioning could not be confirmed.')
-      return json({ error: 'Account created, but coach profile could not be confirmed. Refresh the list before retrying.' }, 500)
+      return json({ error: 'Staff setup could not be verified. Refresh the Coaches list before retrying.' }, 500)
     }
     return json({ ok: true, profileId: data.user.id }, 201)
   } catch {

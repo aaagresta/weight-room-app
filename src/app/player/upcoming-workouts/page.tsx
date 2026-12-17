@@ -2,6 +2,7 @@
 
 import { measurementType } from '@/lib/exercise-measurement'
 import { formatSetTarget } from '@/lib/workout-logging'
+import { groupWorkoutExercises, workoutBlockLabel, type WorkoutBlock } from '@/lib/workout-blocks'
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -24,6 +25,7 @@ type DailyWorkoutSet = {
 
 type DailyWorkoutExercise = {
   name: string
+  block?: WorkoutBlock
   mode?: string
   sets: DailyWorkoutSet[]
 }
@@ -269,7 +271,10 @@ export default function UpcomingWorkoutsPage() {
                 )}
 
                 <div style={{ display: 'grid', gap: 8 }}>
-                  {workout.workout_data?.exercises?.map((exercise, index) => (
+                  {groupWorkoutExercises(workout.workout_data?.exercises || []).map(({block, exercises}, groupIndex) => (
+                    <React.Fragment key={groupIndex}>
+                      {block && <h3 style={{fontSize:15,margin:'8px 0 2px'}}>{workoutBlockLabel(block)}</h3>}
+                      {exercises.map((exercise, index) => (
                     <div
                       key={index}
                       style={{
@@ -286,6 +291,8 @@ export default function UpcomingWorkoutsPage() {
                           .join(' | ')}
                       </div>
                     </div>
+                      ))}
+                    </React.Fragment>
                   ))}
                 </div>
               </div>

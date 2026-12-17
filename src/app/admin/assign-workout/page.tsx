@@ -2,6 +2,7 @@
 
 import { formatSetTarget, measurementUnit } from '@/lib/workout-logging'
 import './workout-builder.css'
+import { groupWorkoutExercises, workoutBlockLabel, type WorkoutBlock } from '@/lib/workout-blocks'
 
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
@@ -28,6 +29,7 @@ type WorkoutSet = {
 
 type WorkoutExercise = {
   id: string
+  block: WorkoutBlock
   name: string
   videoUrl: string
   description: string
@@ -45,6 +47,7 @@ type SavedWorkoutSet = {
 
 type SavedWorkoutExercise = {
   name: string
+  block?: WorkoutBlock
   videoUrl?: string | null
   description?: string
   mode?: MeasurementType
@@ -81,10 +84,15 @@ function makeSet(setNumber: number): WorkoutSet {
   }
 }
 
-function makeExercise(): WorkoutExercise {
+function makeBlock(name = 'Block 1'): WorkoutBlock {
+  return { id: crypto.randomUUID(), name, superset: false }
+}
+
+function makeExercise(block = makeBlock()): WorkoutExercise {
   return {
     id: crypto.randomUUID(),
     name: '',
+    block,
     videoUrl: '',
     description: '',
     mode: 'weighted',
@@ -111,7 +119,7 @@ export default function AssignWorkoutPage() {
   const [date, setDate] = useState(today)
   const [team, setTeam] = useState('Varsity')
   const [title, setTitle] = useState('')
-  const [exercises, setExercises] = useState<WorkoutExercise[]>([makeExercise()])
+  const [exercises, setExercises] = useState<WorkoutExercise[]>(() => [makeExercise()])
   const [exerciseOptions, setExerciseOptions] = useState<ExerciseOption[]>([])
   const [message, setMessage] = useState('')
   const [savedWorkouts, setSavedWorkouts] = useState<DailyWorkout[]>([])
@@ -285,16 +293,79 @@ export default function AssignWorkoutPage() {
     setLibrarySearch('')
   }
 
-  function addExercise() {
+  function addExercise(block: WorkoutBlock) {
     setCollapsedExercises(exercises.map(exercise => exercise.id))
-    setExercises((prev) => [...prev, makeExercise()])
+    const exercise = makeExercise(block)
+    setExercises(prev => {
+      const last = prev.map(ex => ex.block.id).lastIndexOf(block.id)
+      return [...prev.slice(0, last + 1), exercise, ...prev.slice(last + 1)]
+    })
+  }
+
+  function newBlock(existing: WorkoutExercise[]) {
+    const names = new Set(existing.map(ex => ex.block.name.trim().toLowerCase()))
+    let number = 1
+    while (names.has('block ' + number)) number++
+    return makeBlock('Block ' + number)
+  }
+
+  function addBlock() {
+    setCollapsedExercises(exercises.map(exercise => exercise.id))
+    setExercises(prev => [...prev, makeExercise(newBlock(prev))])
+  }
+
+  function updateBlock(id: string, patch: Partial<Pick<WorkoutBlock, 'name' | 'superset'>>) {
+    setExercises(prev => prev.map(ex => ex.block.id === id ? { ...ex, block: { ...ex.block, ...patch } } : ex))
+  }
+
+  function moveBlock(id: string, delta: number) {
+    setExercises(prev => {
+      const groups = groupWorkoutExercises(prev)
+      const index = groups.findIndex(group => group.block?.id === id)
+      const next = index + delta
+      if (index < 0 || next < 0 || next >= groups.length) return prev
+      ;[groups[index], groups[next]] = [groups[next], groups[index]]
+      return groups.flatMap(group => group.exercises)
+    })
+  }
+
+  function moveExerciseToBlock(exerciseId: string, blockId: string) {
+    setExercises(prev => {
+      const exercise = prev.find(ex => ex.id === exerciseId)
+      if (!exercise || exercise.block.id === blockId) return prev
+      const remaining = prev.filter(ex => ex.id !== exerciseId)
+      if (blockId === 'new') return [...remaining, { ...exercise, block: newBlock(prev) }]
+      const block = remaining.find(ex => ex.block.id === blockId)?.block
+      if (!block) return prev
+      const last = remaining.map(ex => ex.block.id).lastIndexOf(blockId)
+      return [...remaining.slice(0, last + 1), { ...exercise, block }, ...remaining.slice(last + 1)]
+    })
+  }
+
+  function moveExerciseWithinBlock(exerciseId: string, delta: number) {
+    setExercises(prev => {
+      const index = prev.findIndex(ex => ex.id === exerciseId)
+      const next = index + delta
+      if (index < 0 || next < 0 || next >= prev.length || prev[index].block.id !== prev[next].block.id) return prev
+      const reordered = [...prev]
+      ;[reordered[index], reordered[next]] = [reordered[next], reordered[index]]
+      return reordered
+    })
   }
 
   function removeExercise(exerciseId: string) {
-    setExercises((prev) => {
-      const next = prev.filter((exercise) => exercise.id !== exerciseId)
+    setExercises(prev => {
+      const next = prev.filter(exercise => exercise.id !== exerciseId)
       return next.length > 0 ? next : [makeExercise()]
     })
+  }
+
+  function validateBlocks() {
+    const groups = groupWorkoutExercises(exercises)
+    const invalid = groups.find(group => !group.block || !group.block.name.trim() || (group.block.superset && group.exercises.length < 2))
+    if (!invalid) return true
+    setMessage(!invalid.block || !invalid.block.name.trim() ? 'Error: Enter a name for every block.' : 'Error: ' + invalid.block.name + ' needs at least two exercises for a superset. Add an exercise or switch to standard.')
+    return false
   }
 
   function updateExerciseName(exerciseId: string, value: string) {
@@ -363,10 +434,12 @@ export default function AssignWorkoutPage() {
     setTeam(workout.team_level)
     setTitle(workout.title)
 
+    const legacyBlock = makeBlock()
     const rebuiltExercises: WorkoutExercise[] =
       workout.workout_data?.exercises?.map((exercise, exerciseIndex) => ({
         id: `exercise-${exerciseIndex}-${crypto.randomUUID()}`,
         name: exercise.name,
+        block: exercise.block?.id ? exercise.block : legacyBlock,
         mode: measurementType(exercise.mode),
         description: exercise.description ?? exerciseOptions.find(option => option.name === exercise.name)?.description ?? '',
         videoUrl: exercise.videoUrl ?? exerciseOptions.find(option => option.name === exercise.name)?.videoUrl ?? '',
@@ -395,6 +468,7 @@ export default function AssignWorkoutPage() {
 
     if (saving || loading) return
     if (!date) { setMessage('Error: Choose a workout date.'); return }
+    if (!validateBlocks()) return
     const invalidExercise = exercises.some(exercise => !exercise.name.trim()
       || !exercise.sets.length
       || (exercise.mode === 'duration' && exercise.sets.length !== 1)
@@ -420,6 +494,7 @@ export default function AssignWorkoutPage() {
     const cleanedExercises = exercises
       .map((exercise) => ({
         name: exercise.name.trim(),
+        block: { ...exercise.block, name: exercise.block.name.trim() },
         description: exercise.description.trim(),
         mode: exercise.mode,
         videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
@@ -519,6 +594,7 @@ export default function AssignWorkoutPage() {
     && (w.title + ' ' + w.team_level + ' ' + w.workout_date).toLowerCase().includes(search.trim().toLowerCase())
   )
   const week = Array.from({ length: 7 }, (_, i) => shiftDate(weekStart || date || today, i))
+  const blocks = groupWorkoutExercises(exercises)
   const totalSets = exercises.reduce((n, ex) => n + ex.sets.length, 0)
   const allCollapsed = exercises.every(ex => collapsedExercises.includes(ex.id))
   const existingForDate = savedWorkouts.find(w => w.workout_date === date && w.team_level === team && w.id !== editingWorkoutId)
@@ -544,6 +620,7 @@ export default function AssignWorkoutPage() {
   }
 
   function testDraft() {
+    if (!validateBlocks()) return
     if (exercises.some(ex => !ex.name.trim() || !ex.sets.length || ex.sets.some(set => {
       const target = Number(set.targetReps)
       return !Number.isFinite(target) || target <= 0 || (ex.mode !== 'distance' && !Number.isInteger(target))
@@ -553,7 +630,7 @@ export default function AssignWorkoutPage() {
     }
     try {
       localStorage.setItem('eagle-mixed-workout-demo-v1', JSON.stringify(exercises.map(ex => ({
-        name: ex.name, mode: ex.mode, description: ex.description,
+        name: ex.name, block: ex.block, mode: ex.mode, description: ex.description,
         videoUrl: safeExerciseVideoUrl(ex.videoUrl), sets: ex.sets.map(set => ({ target: Number(set.targetReps) }))
       }))))
       window.location.assign('/workout-demo')
@@ -638,10 +715,10 @@ export default function AssignWorkoutPage() {
 
           <section className="wb-sheet wb-exercises">
             <div className="wb-section-heading wb-exercises-heading">
-              <div><h2>Exercises <span className="wb-count">{exercises.length}</span></h2></div>
+              <div><h2>Workout blocks <span className="wb-count">{blocks.length}</span></h2></div>
               <div className="wb-tools">
                 {exercises.length > 1 && <button className="wb-text" type="button" onClick={() => setCollapsedExercises(allCollapsed ? [] : exercises.map(ex => ex.id))}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>}
-                <button type="button" className="wb-btn wb-primary" onClick={addExercise}>+ Add exercise</button>
+                <button type="button" className="wb-btn wb-primary" onClick={addBlock}>+ Add block</button>
               </div>
             </div>
             <div className="wb-filter">
@@ -653,8 +730,23 @@ export default function AssignWorkoutPage() {
             {loading && <p className="wb-muted wb-loading" role="status">Loading exercise library…</p>}
             {!loading && !exerciseOptions.length && <p className="wb-muted wb-loading">No library exercises found. <a href="/admin/exercises">Add an exercise to the library.</a></p>}
 
-            <div className="wb-exercise-list">
-              {exercises.map((exercise, idx) => {
+            <div className="wb-block-list">
+              {blocks.map(({block, exercises: inBlock}, blockIndex) => block && (
+                <section key={block.id} className={'wb-block ' + (block.superset ? 'wb-block-superset' : '')}>
+                  <div className="wb-block-header">
+                    <label className="wb-block-name">Block name<input value={block.name} onChange={e => updateBlock(block.id, {name: e.target.value})} /></label>
+                    <label>Format<select value={block.superset ? 'superset' : 'standard'} onChange={e => updateBlock(block.id, {superset: e.target.value === 'superset'})}>
+                      <option value="standard">Standard</option><option value="superset">Superset</option>
+                    </select></label>
+                    <div className="wb-tools wb-block-reorder">
+                      <button type="button" className="wb-square" disabled={blockIndex === 0} aria-label={'Move ' + block.name + ' up'} onClick={() => moveBlock(block.id, -1)}>↑</button>
+                      <button type="button" className="wb-square" disabled={blockIndex === blocks.length - 1} aria-label={'Move ' + block.name + ' down'} onClick={() => moveBlock(block.id, 1)}>↓</button>
+                    </div>
+                  </div>
+                  {block.superset && <p className="wb-block-help">{inBlock.length < 2 ? 'Add at least two exercises to make a superset.' : 'Players complete one set of each exercise per round.'}</p>}
+                  <div className="wb-exercise-list">
+              {inBlock.map((exercise, localIndex) => {
+                const idx = exercises.indexOf(exercise)
                 const expanded = !collapsedExercises.includes(exercise.id)
                 const weighted = exercise.mode === 'weighted'
                 const targetLabel = exercise.mode === 'distance' ? 'Yards' : exercise.mode === 'timed' || exercise.mode === 'duration' ? 'Seconds' : 'Reps'
@@ -691,6 +783,16 @@ export default function AssignWorkoutPage() {
                         title="Remove exercise" onClick={() => removeExercise(exercise.id)}>×</button>
                     </div>
                     {expanded && <div className="wb-exercise-body">
+                      <div className="wb-exercise-move">
+                        {(blocks.length > 1 || inBlock.length > 1) && <label>Move to block<select value={block.id} onChange={e => moveExerciseToBlock(exercise.id, e.target.value)}>
+                          {blocks.map((group, i) => group.block && <option key={group.block.id} value={group.block.id}>{group.block.name || 'Block ' + (i + 1)}</option>)}
+                          {inBlock.length > 1 && <option value="new">+ New block</option>}
+                        </select></label>}
+                        {inBlock.length > 1 && <div className="wb-tools">
+                          <button type="button" className="wb-btn" disabled={localIndex === 0} onClick={() => moveExerciseWithinBlock(exercise.id, -1)}>↑ Move up</button>
+                          <button type="button" className="wb-btn" disabled={localIndex === inBlock.length - 1} onClick={() => moveExerciseWithinBlock(exercise.id, 1)}>↓ Move down</button>
+                        </div>}
+                      </div>
                       <div className={'wb-set-grid wb-set-head ' + (weighted ? 'wb-weighted' : 'wb-simple')}>
                         <span>Set</span><span>{targetLabel}</span>{weighted && <><span>Loading</span><span>% max</span><span>Max lift</span></>}<span></span>
                       </div>
@@ -731,8 +833,12 @@ export default function AssignWorkoutPage() {
                   </article>
                 )
               })}
+                  </div>
+                  <button type="button" className="wb-add-row" onClick={() => addExercise(block)}>+ Add exercise to {block.name || 'block'}</button>
+                </section>
+              ))}
             </div>
-            <button type="button" className="wb-add-row" onClick={addExercise}>+ Add another exercise</button>
+            <button type="button" className="wb-add-row" onClick={addBlock}>+ Add another block</button>
           </section>
 
           <div className="wb-savebar">
@@ -802,6 +908,7 @@ export default function AssignWorkoutPage() {
                       <div className="wb-saved-prescriptions">
                         {(workout.workout_data?.exercises || []).map((exercise, idx) => <div key={idx} className="wb-preview-exercise">
                           <strong>{exercise.name}</strong>
+                          {exercise.block && <small>{workoutBlockLabel(exercise.block)}</small>}
                           <span>{(exercise.sets || []).map(set => formatSetTarget(set, measurementType(exercise.mode))).join(' · ')}</span>
                           {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer">Video ↗</a>}
                         </div>)}
@@ -845,3 +952,4 @@ function summarizeExercise(exercise: WorkoutExercise) {
   }
   return exercise.sets.length + ' sets · ' + targets.slice(0, 3).join(' / ') + (targets.length > 3 ? ' / …' : '')
 }
+

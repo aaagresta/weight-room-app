@@ -1,10 +1,11 @@
 'use client'
+import {workoutBlockLabel,type WorkoutBlock} from '@/lib/workout-blocks'
 import {useEffect,useState,useRef} from 'react'
 import Link from 'next/link'
 import {supabase} from '../../../../lib/supabase'
 type Pod={podName:string;rackName:string;players:{id:string;first_name:string;last_name:string}[]}
 type Session={id:string;session_date:string;team:string|null;timer_seconds:number;timer_running:boolean;pods:Pod[];workout_id:string|null;updated_at:string}
-type Workout={id:string;title:string;team_level:string;workout_data:{exercises:{name:string;mode?:string;sets:{targetReps:number;useMax:boolean;percent:number|null;targetSeconds?:number;targetDistance?:number}[]}[]}}
+type Workout={id:string;title:string;team_level:string;workout_data:{exercises:{name:string;block?:WorkoutBlock;mode?:string;sets:{targetReps:number;useMax:boolean;percent:number|null;targetSeconds?:number;targetDistance?:number}[]}[]}}
 export default function SessionTvPage(){
  const [session,setSession]=useState<Session|null>(null)
  const [workout,setWorkout]=useState<Workout|null>(null)
@@ -57,7 +58,7 @@ export default function SessionTvPage(){
   {message&&<p role="status" className="tv-warning">{message}</p>}
   {loading?<p>Loading session…</p>:!session?<p>No live session found. Open coach controls to begin.</p>:<>
    <section className="tv-strip"><div className={'tv-timer '+(seconds===0?'tv-ended':'')}><small>INTERVAL TIMER</small><strong>{time}</strong><span>{stale?'SYNC DELAYED':seconds===0?'ROTATE RACKS':session.timer_running?'RUNNING':'PAUSED'}</span></div><div className="tv-summary"><small>ASSIGNED WORKOUT</small><h2>{workout?.title||'No workout selected'}</h2><div>{workout?.team_level||session.team||'All teams'} · {exercises.length} exercises</div><div className="tv-counts"><span><b>{pods.length}</b> racks</span><span><b>{pods.reduce((n,p)=>n+(p.players?.length||0),0)}</b> assigned athletes</span></div></div></section>
-   <div className="tv-main"><section className="tv-workout"><h2>Workout prescription</h2>{!exercises.length?<p>No exercises selected.</p>:exercises.map((ex,i)=><div key={i} className="tv-ex"><strong>{ex.name}</strong><span>{(ex.sets||[]).map(s=>ex.mode==='timed'||ex.mode==='duration'?(s.targetSeconds??s.targetReps)+' sec':ex.mode==='distance'?(s.targetDistance??s.targetReps)+' yd':s.targetReps+' reps'+(s.useMax&&s.percent!==null?' @ '+s.percent+'%':'')).join(' · ')}</span></div>)}</section>
+   <div className="tv-main"><section className="tv-workout"><h2>Workout prescription</h2>{!exercises.length?<p>No exercises selected.</p>:exercises.map((ex,i)=><div key={i} className="tv-ex">{ex.block&&(i===0||exercises[i-1].block?.id!==ex.block.id)&&<span style={{fontWeight:800,color:'#735719'}}>{workoutBlockLabel(ex.block)}</span>}<strong>{ex.name}</strong><span>{(ex.sets||[]).map(s=>ex.mode==='timed'||ex.mode==='duration'?(s.targetSeconds??s.targetReps)+' sec':ex.mode==='distance'?(s.targetDistance??s.targetReps)+' yd':s.targetReps+' reps'+(s.useMax&&s.percent!==null?' @ '+s.percent+'%':'')).join(' · ')}</span></div>)}</section>
    <section className="tv-board"><h2>Rack assignments</h2><div className="tv-racks">{pods.map(p=><article key={p.podName}><header><strong>{p.rackName}</strong><small>{p.podName} · {p.players?.length||0}</small></header>{!p.players?.length?<p>Unassigned</p>:<ul>{p.players.map(x=><li key={x.id}>{x.first_name} {x.last_name}</li>)}</ul>}</article>)}{!pods.length&&<p>No racks built yet.</p>}</div></section></div>
   </>}
   <style jsx global>{`
@@ -65,3 +66,4 @@ export default function SessionTvPage(){
   `}</style>
  </main>
 }
+

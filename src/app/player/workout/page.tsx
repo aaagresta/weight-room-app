@@ -7,6 +7,7 @@ import { Countdown } from './countdown'
 import { measurementType, type MeasurementType } from '@/lib/exercise-measurement'
 import { isLoggedSet, measurementUnit, type WorkoutMeasurements } from '@/lib/workout-logging'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
+import { orderWorkoutSets, workoutBlockLabel, type WorkoutBlock } from '@/lib/workout-blocks'
 
 type Athlete = {
   id: string
@@ -25,6 +26,7 @@ type WorkoutSet = {
 
 type WorkoutExercise = {
   name: string
+  block?: WorkoutBlock
   mode?: MeasurementType
   description?: string
   videoUrl?: string | null
@@ -68,15 +70,13 @@ type SetForm = { weight: string; notes: string; reps: string; amount: string }
 const emptySetForm: SetForm = { weight: '', notes: '', reps: '', amount: '' }
 
 function workoutSets(workout: DailyWorkout | null) {
-  return (workout?.workout_data?.exercises || []).flatMap(exercise =>
-    exercise.sets.map(set => ({
-      exercise: exercise.name,
-      mode: measurementType(exercise.mode),
-      description: exercise.description,
-      set,
-      videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
-    }))
-  )
+  return orderWorkoutSets<WorkoutSet, WorkoutExercise>(workout?.workout_data?.exercises || []).map(({exercise, set, block, round}) => ({
+    exercise: exercise.name,
+    mode: measurementType(exercise.mode),
+    description: exercise.description,
+    set, block, round,
+    videoUrl: safeExerciseVideoUrl(exercise.videoUrl),
+  }))
 }
 
 function savedSet(logs: PlayerWorkoutLog[], entry: ReturnType<typeof workoutSets>[number]) {
@@ -481,12 +481,13 @@ export default function PlayerWorkoutPage() {
             {completedAt ? <div style={panelStyle}><h2>Workout logged</h2><p>All sets saved and workout submitted.</p><a href="/player/dashboard" style={dashboardLinkStyle}>Return to dashboard</a></div> : <>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',gap:16,alignItems:'start'}}>
               {orderedSets[activeIndex] && (() => {
-                const {exercise,set,videoUrl,mode,description} = orderedSets[activeIndex]
+                const {exercise,set,videoUrl,mode,description,block,round} = orderedSets[activeIndex]
                 const key = getSetKey(exercise,set.setNumber)
                 const current = formState[key] ?? emptySetForm
                 const target = mode === 'weighted' && set.useMax ? calculateTargetWeight(set.percent,set.maxLift) : null
                 return <div style={panelStyle}>
                   <p style={summaryLabelStyle}>Set {activeIndex+1} of {totalSetCount} · {completedKeys.has(key) ? 'Saved' : 'Not yet logged'}</p>
+                  {block && <p style={{fontSize:13,fontWeight:700,color:'#735719'}}> {workoutBlockLabel(block)}{round !== null ? ' · Round ' + round : ''}</p>}
                   <h2 style={exerciseTitleStyle}>{exercise}</h2>
                   {videoUrl && <a href={videoUrl} target="_blank" rel="noopener noreferrer" style={{...dashboardLinkStyle,display:'inline-block',backgroundColor:'#10233f',color:'#ffffff',fontWeight:700,marginBottom:8}}>▶ Watch Demonstration ↗</a>}
                   {description && <p>{description}</p>}
@@ -511,7 +512,7 @@ export default function PlayerWorkoutPage() {
                   </div>
                 </div>
               })()}
-              <div style={panelStyle}><h2>Workout checklist</h2>{orderedSets.map(({exercise,set},i)=><button key={i} disabled={submitting} onClick={()=>setActiveIndex(i)} style={{...dashboardLinkStyle,display:'block',width:'100%',textAlign:'left',marginBottom:8,borderColor:i===activeIndex?'#d6a62c':'#cbd5e1'}}>{completedKeys.has(getSetKey(exercise,set.setNumber))?'✓':'○'} {exercise} · Set {set.setNumber}</button>)}</div>
+              <div style={panelStyle}><h2>Workout checklist</h2>{orderedSets.map(({exercise,set,block,round},i)=><React.Fragment key={i}>{block && (i===0 || orderedSets[i-1].block?.id!==block.id) && <h3 style={{fontSize:14,margin:'14px 0 8px',color:'#735719'}}>{workoutBlockLabel(block)}</h3>}<button disabled={submitting} onClick={()=>setActiveIndex(i)} style={{...dashboardLinkStyle,display:'block',width:'100%',textAlign:'left',marginBottom:8,borderColor:i===activeIndex?'#d6a62c':'#cbd5e1'}}>{completedKeys.has(getSetKey(exercise,set.setNumber))?'✓':'○'} {exercise} · {round!==null?'Round '+round+' · ':''}Set {set.setNumber}</button></React.Fragment>)}</div>
               </div>
               <div style={submitBarStyle}><button onClick={submitWorkout} disabled={submitting || totalSetCount===0 || completedSetCount!==totalSetCount} style={{...submitWorkoutButtonStyle,opacity:totalSetCount>0 && completedSetCount===totalSetCount?1:.5}}>Submit Workout</button><p style={{fontSize:13}}>Complete every set to submit your workout. Each saved set is already visible to your coaches.</p></div>
             </>}

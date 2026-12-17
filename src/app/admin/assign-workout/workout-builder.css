@@ -264,3 +264,21 @@
   .wb .wb-save-summary strong { font-size: 12px; }
   .wb .wb-save-summary span { margin: 0 1px; }
 }
+
+
+.wb .wb-block-list { display: grid; gap: 14px; }
+.wb .wb-block { min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc; }
+.wb .wb-block-superset { border-left: 4px solid #d6a62c; }
+.wb .wb-block-header { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+.wb .wb-block-name { flex: 1 1 200px; }
+.wb .wb-block-header > label:not(.wb-block-name) { flex: 0 1 150px; }
+.wb .wb-block-help { color: #70551c; font-size: 12px; margin: 0 0 10px; }
+.wb .wb-block .wb-exercise-list { background: #fff; }
+.wb .wb-exercise-move { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.wb .wb-exercise-move:has(> *) { margin-bottom: 10px; }
+.wb .wb-exercise-move > label { flex: 0 1 190px; }
+@media (max-width: 560px) {
+  .wb .wb-block { padding: 7px; }
+  .wb .wb-block-header { gap: 6px; }
+  .wb .wb-exercise-move > label { flex: 1 1 100%; }
+}

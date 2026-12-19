@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import type {SessionData} from './live-training'
+import {upgradeAnnouncementSession,type SessionData} from './live-training'
 
 type Scope = 'preview'|'production'
 export type SessionRow = {scope:Scope;revision:number;payload:SessionData;updated_at:string}
@@ -23,7 +23,10 @@ export function useLiveTraining() {
   useEffect(()=>{mounted.current=true;setScope(sessionScope());return ()=>{mounted.current=false}},[])
   const accept=useCallback((value:SessionRow|null)=>{
     if(!mounted.current)return
-    if(value&&(!rowRef.current||value.revision>=rowRef.current.revision)){rowRef.current=value;setRow(value)}
+    if(value&&(!rowRef.current||value.revision>=rowRef.current.revision)){
+      const normalized={...value,payload:upgradeAnnouncementSession(value.payload)}
+      rowRef.current=normalized;setRow(normalized)
+    }
     else if(!value&&!rowRef.current)setRow(null)
   },[])
   const refresh=useCallback(async()=>{
@@ -54,7 +57,7 @@ export function useLiveTraining() {
     if((rowRef.current?.revision??null)!==expectedRevision)throw new Error('Session was changed by another coach. Review the latest state and try again.')
     busy.current=true;setSaving(true)
     try{
-      const values={payload,updated_at:new Date(Date.now()+offset.current).toISOString()}
+      const values={payload:upgradeAnnouncementSession(payload),updated_at:new Date(Date.now()+offset.current).toISOString()}
       const result=expectedRevision===null
         ? await supabase.from('live_training_sessions').insert({...values,scope,revision:1}).select('*').single()
         : await supabase.from('live_training_sessions').update({...values,revision:expectedRevision+1}).eq('scope',scope).eq('revision',expectedRevision).select('*').maybeSingle()

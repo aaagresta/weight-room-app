@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING,clockAt,remapPhase,cueSnapshot,phaseCue} from '../src/lib/live-training.ts'
+import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING,clockAt,remapPhase,cueSnapshot,phaseCue,upgradeAnnouncementSession,DEFAULT_ANNOUNCEMENT_SECONDS} from '../src/lib/live-training.ts'
 const p=i=>({id:String(i),first_name:'Player',last_name:String(i),team_level:'Varsity'})
 const set=(n,percent=70)=>({setNumber:n,targetReps:5,useMax:true,percent,maxLift:'Bench Press'})
 const mk=(name,block,n)=>({name,mode:'weighted',block,sets:Array.from({length:n},(_,i)=>set(i+1))})
@@ -108,4 +108,36 @@ test('audio cues fire once per phase entry, not on ticks or stale catch-up',()=>
  const beforeHold=timeline.slice(0,end-1).reduce((n,s)=>n+s.durationMs,0)
  assert.equal(phaseCue(cue(beforeHold-100),cue(beforeHold)),'hold')
  assert.equal(phaseCue(cue(beforeHold),cue(beforeHold+3000)),null)
+})
+
+
+test('legacy paused session receives three-second announcements without losing phase or remaining time',()=>{
+ const old=buildTimeline(fixture),index=old.findIndex(s=>s.phase==='work'&&s.block===1&&s.round===1&&s.rotation===2)
+ const session={...fixture,clock:{...initialClock(old,index),remainingMs:12345}}
+ const upgraded=upgradeAnnouncementSession(session),steps=buildTimeline(upgraded)
+ assert.equal(upgraded.announcementSeconds,DEFAULT_ANNOUNCEMENT_SECONDS)
+ assert.deepEqual(steps[upgraded.clock.index],old[index])
+ assert.equal(upgraded.clock.remainingMs,12345)
+ assert.equal(upgraded.clock.totalMs,session.clock.totalMs)
+ assert.equal(upgraded.clock.startedAt,null)
+ const resumed={...upgraded.clock,startedAt:1000}
+ assert.equal(project(steps,resumed,13344).step.phase,'work')
+ const next=project(steps,resumed,13345)
+ assert.equal(next.step.phase,'announce')
+ assert.equal(next.remainingMs,3000)
+ assert.equal(next.step.announces,'rotate')
+ assert.equal(upgradeAnnouncementSession(upgraded),upgraded)
+})
+test('explicit zero stays off and a running legacy timeline is not shifted until paused',()=>{
+ const old=buildTimeline(fixture)
+ const disabled={...fixture,announcementSeconds:0,clock:initialClock(old,3)}
+ assert.equal(upgradeAnnouncementSession(disabled),disabled)
+ const running={...fixture,clock:{...initialClock(old,3),startedAt:10000}}
+ assert.equal(upgradeAnnouncementSession(running),running)
+ const current=project(old,running.clock,15000)
+ const paused={...running,clock:clockAt(current,15000,false)}
+ const upgraded=upgradeAnnouncementSession(paused)
+ assert.equal(upgraded.announcementSeconds,3)
+ assert.deepEqual(buildTimeline(upgraded)[upgraded.clock.index],current.step)
+ assert.equal(upgraded.clock.remainingMs,current.remainingMs)
 })

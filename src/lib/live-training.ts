@@ -117,6 +117,22 @@ export function remapPhase(old:Step,steps:Step[]):number {
   return boundary>=0?boundary:0
 }
 
+// Older sessions predate the announcement preference. Upgrade paused sessions
+// on read and before their next write, preserving the exact exercise/round/
+// rotation and remaining time. Never insert delays into an already running
+// legacy clock: that could rewind the room to an earlier set. Explicit zero is
+// a real coach preference and must remain off.
+export function upgradeAnnouncementSession(session:SessionData):SessionData {
+  if(session.announcementSeconds!=null||session.clock.startedAt!==null)return session
+  const legacy=buildTimeline(session)
+  if(!legacy.length)return session
+  const oldIndex=Math.min(legacy.length-1,Math.max(0,session.clock.index))
+  const upgraded={...session,announcementSeconds:DEFAULT_ANNOUNCEMENT_SECONDS}
+  const steps=buildTimeline(upgraded)
+  const index=remapPhase(legacy[oldIndex],steps)
+  return {...upgraded,clock:{...session.clock,index}}
+}
+
 export type Cue = TimerPhase | 'start'
 export type CueSnapshot = {index:number;phase:Phase;target:TimerPhase;running:boolean;elapsedMs:number}
 // Avoid duplicate tones on every render, on initial load/reconnect, or when

@@ -6,7 +6,10 @@ export type SetPrescription = { setNumber: number; targetReps: number; useMax: b
 export type Exercise = { name: string; mode?: string; block?: { id: string; name: string; superset: boolean }; sets: SetPrescription[] }
 export type Workout = { id: string; workout_date: string; team_level: string; title: string; workout_data: { exercises: Exercise[] } }
 export type Timing = { work: number; rotate: number; rest: number; exercise: number; block: number }
-export type Phase = keyof Timing | 'hold' | 'done'
+export type TimerPhase = keyof Timing | 'hold' | 'done'
+export type Phase = TimerPhase | 'announce'
+export const DEFAULT_ANNOUNCEMENT_SECONDS = 3
+export function announcementSeconds(n: number) { return Math.min(15, Math.max(0, Math.round(Number(n) || 0))) }
 export type Block = { id: string; name: string; superset: boolean; exercises: (Exercise & { index: number })[] }
 export type SessionData = {
   version: 1
@@ -15,6 +18,8 @@ export type SessionData = {
   defaults: Timing
   blockTiming: Record<string, Timing>
   autoBlocks: boolean
+  // Optional to preserve the exact timeline indices of existing saved sessions.
+  announcementSeconds?: number
   maxes: Record<string, Record<string, number>>
   loads: Record<string, number>
   clock: Clock
@@ -22,12 +27,12 @@ export type SessionData = {
 export type Clock = { index: number; remainingMs: number; totalMs: number; startedAt: number | null }
 export type Station = { exercise: Exercise & { index: number }; set: SetPrescription }
 export type Step = {
-  phase: Phase; block: number; exercise: number; round: number; rounds: number
+  phase: Phase; announces?: TimerPhase; block: number; exercise: number; round: number; rounds: number
   rotation: number; rotations: number; stations: (Station | null)[]; durationMs: number
 }
 export type Projection = { index: number; remainingMs: number; totalMs: number; running: boolean; step: Step }
 export const DEFAULT_TIMING: Timing = { work: 30, rotate: 15, rest: 60, exercise: 90, block: 90 }
-export const PHASE_LABEL: Record<Phase,string> = {work:'WORK',rotate:'ROTATE',rest:'REST',exercise:'TRANSITION',block:'TRANSITION',hold:'WAITING FOR COACH',done:'COMPLETE'}
+export const PHASE_LABEL: Record<Phase,string> = {work:'WORK',rotate:'ROTATE',rest:'REST',exercise:'TRANSITION',block:'TRANSITION',hold:'WAITING FOR COACH',done:'COMPLETE',announce:'GET READY'}
 
 export function blocksOf(workout: Workout): Block[] {
   const blocks: Block[] = []
@@ -81,7 +86,54 @@ export function buildTimeline(session: Omit<SessionData,'clock'> | SessionData):
       }
     })
   })
-  return steps
+  const delay=announcementSeconds(session.announcementSeconds ?? 0)*1000
+  if(!delay)return steps
+  // Announcements are real shared timeline phases, never local UI timeouts.
+  // Copy the upcoming phase's context so all viewers see the same next assignments.
+  return steps.flatMap((step,i)=>i&&steps[i-1].durationMs>0
+    ? [{...step,phase:'announce' as const,announces:step.phase as TimerPhase,durationMs:delay},step]
+    : [step])
+}
+
+export const ANNOUNCEMENT_LABEL:Record<TimerPhase,string> = {
+  work:'GET READY TO LIFT',rotate:'ROTATE STATIONS',rest:'REST & RECOVER',
+  exercise:'CHANGE EXERCISES',block:'NEXT BLOCK',hold:'WAIT FOR COACH',done:'WORKOUT COMPLETE'
+}
+export function effectivePhase(step:Step):TimerPhase {return step.phase==='announce'?step.announces||'work':step.phase}
+export function announcementLabel(step:Step) {return ANNOUNCEMENT_LABEL[effectivePhase(step)]}
+
+// Match by the actual workout phase, not numeric index, when a coach changes
+// the delay on a paused room. Keep the same phase (or its upcoming timer).
+export function remapPhase(old:Step,steps:Step[]):number {
+  const matchingPhase=(s:Step)=>s.block===old.block&&s.exercise===old.exercise&&s.round===old.round&&s.rotation===old.rotation
+    &&effectivePhase(s)===effectivePhase(old)
+  const exact=steps.findIndex(s=>matchingPhase(s)&&s.phase===old.phase)
+  if(exact>=0)return exact
+  const fallback=steps.findIndex(s=>matchingPhase(s)&&s.phase===effectivePhase(old))
+  if(fallback>=0)return fallback
+  // Hold/block switches are possible when the progression mode changes.
+  const boundary=steps.findIndex(s=>s.block===old.block&&s.exercise===old.exercise&&s.round===old.round&&s.rotation===old.rotation
+    &&s.phase!=='announce'&&(s.phase==='block'||s.phase==='hold'))
+  return boundary>=0?boundary:0
+}
+
+export type Cue = TimerPhase | 'start'
+export type CueSnapshot = {index:number;phase:Phase;target:TimerPhase;running:boolean;elapsedMs:number}
+// Avoid duplicate tones on every render, on initial load/reconnect, or when
+// a background tab wakes after missing several phases.
+export function cueSnapshot(view:Projection):CueSnapshot {
+  return {index:view.index,phase:view.step.phase,target:effectivePhase(view.step),running:view.running,elapsedMs:Math.max(0,view.totalMs-view.remainingMs)}
+}
+export function phaseCue(previous:CueSnapshot|null,current:CueSnapshot):Cue|null {
+  if(!previous)return null
+  if(previous.index===current.index&&previous.phase===current.phase&&previous.target===current.target){
+    return !previous.running&&current.running&&current.elapsedMs<=2500
+      ? (current.phase==='announce'?current.target:current.phase==='work'?'work':'start'):null
+  }
+  if(current.index!==previous.index+1||!previous.running||current.elapsedMs>3500||(!current.running&&current.phase!=='hold'&&current.phase!=='done'))return null
+  if(current.phase==='announce')return current.target
+  if(previous.phase==='announce')return current.running?'start':null
+  return current.target
 }
 
 export function initialClock(timeline: Step[], index = 0): Clock {
@@ -105,7 +157,7 @@ export function clockAt(state: Projection, now: number, running = state.running)
   return {index:state.index,remainingMs:state.remainingMs,totalMs:state.totalMs,startedAt:running&&state.step.durationMs>0?now:null}
 }
 export function stationFor(step:Step, block:Block, athletePosition:number, upcoming=false): Station|null {
-  const rotation=(step.rotation+(upcoming&&step.phase==='rotate'?1:0))%step.rotations
+  const rotation=(step.rotation+(upcoming&&effectivePhase(step)==='rotate'?1:0))%step.rotations
   const slot=block.superset?(athletePosition+rotation)%step.rotations:(athletePosition-rotation+step.rotations)%step.rotations
   return step.stations[slot]||null
 }

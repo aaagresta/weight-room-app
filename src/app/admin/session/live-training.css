@@ -78,3 +78,19 @@
 @media(max-width:390px){.es-tv-top,.es-form-grid,.es-tv-groups{grid-template-columns:1fr}.es-coach{padding:7px}.es-tv-main{padding:6px}.es-tv-timer{grid-column:auto}}
 
 .es-block-other{color:#b8cbea;font-size:.86rem;line-height:1.35;margin:.35rem 0}.es-block-other small{color:#8399bd;font-weight:700;text-transform:uppercase;font-size:.68rem;display:block}
+
+/* Announce the next phase with high contrast and a slow, localized border
+   pulse rather than a full-screen strobe. Reduced-motion users get a static cue. */
+.es-announce-setting{border-top:1px solid #d6e1ed;margin-top:10px;padding-top:10px;margin-bottom:10px}
+.es-announce-setting label{display:grid;grid-template-columns:minmax(0,1fr) 62px 20px;gap:5px;align-items:center}
+.es-announce-setting input{margin:0!important;text-align:center}.es-announce-setting p{margin:5px 0 0;line-height:1.4}
+.es-announcement{display:flex;align-items:center;justify-content:space-between;gap:18px;background:#f4ca43;color:#122848;border:4px solid #f4ca43;border-radius:7px;padding:clamp(9px,1vw,20px) clamp(14px,1.7vw,35px);box-shadow:0 0 0 2px #f4ca4340}
+.es-announcement.pulse{animation:es-cue-pulse 1.5s ease-in-out infinite}
+.es-announcement>div:first-child{min-width:0;display:grid;gap:3px}.es-announcement small{font-size:clamp(10px,.95vw,19px);font-weight:900;letter-spacing:.12em}
+.es-announcement strong{font-size:clamp(23px,3.3vw,66px);line-height:1.06;font-weight:900;letter-spacing:-.025em;overflow-wrap:anywhere}
+.es-announcement span{font-size:clamp(12px,1.1vw,22px);font-weight:750}.es-announcement-count{min-width:clamp(66px,8vw,145px);text-align:center;display:grid;line-height:1;flex:none;border-left:2px solid #142b4944;padding-left:clamp(10px,1.2vw,22px)}
+.es-announcement-count b{font-size:clamp(42px,5vw,100px);font-variant-numeric:tabular-nums;font-weight:900}
+@keyframes es-cue-pulse{0%,100%{box-shadow:0 0 0 2px #f4ca4340;border-color:#f4ca43}50%{box-shadow:0 0 0 4px #e6b62680;border-color:#fff2a4}}
+@media(prefers-reduced-motion:reduce){.es-announcement.pulse{animation:none}}
+.es-audio-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.es-tv .es-audio-controls .es-sound-off{background:#f4ca43;border-color:#f4ca43;color:#122848}.es-tv .es-audio-controls .es-sound-on{background:#193c35;border-color:#56dc9a;color:#a4f0c2}
+.es-tv:fullscreen .es-tv-headright .es-audio-controls button{display:inline-flex;align-items:center;justify-content:center}.es-audio-error{color:#ffcfca;background:#492923;padding:8px 16px;font-size:13px;font-weight:700}

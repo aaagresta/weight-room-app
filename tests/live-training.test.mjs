@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING} from '../src/lib/live-training.ts'
+import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING,clockAt,remapPhase,cueSnapshot,phaseCue} from '../src/lib/live-training.ts'
 const p=i=>({id:String(i),first_name:'Player',last_name:String(i),team_level:'Varsity'})
 const set=(n,percent=70)=>({setNumber:n,targetReps:5,useMax:true,percent,maxLift:'Bench Press'})
 const mk=(name,block,n)=>({name,mode:'weighted',block,sets:Array.from({length:n},(_,i)=>set(i+1))})
@@ -40,4 +40,72 @@ test('timed exercise lengthens short work intervals, no extra sets generated',()
  const w={...workout,workout_data:{exercises:[{name:'Plank',mode:'timed',sets:[{setNumber:1,targetReps:45,useMax:false,percent:null,maxLift:null}]}]}}
  const t=buildTimeline({...fixture,workout:w})
  assert.equal(t[0].durationMs,45000);assert.equal(t.filter(s=>s.phase==='work').length,4)
+})
+
+test('announcements insert clock-driven delays without changing any existing working sets',()=>{
+ const old=buildTimeline(fixture),withCues=buildTimeline({...fixture,announcementSeconds:3})
+ assert.deepEqual(withCues.filter(s=>s.phase!=='announce'),old)
+ assert.equal(withCues.length,old.length+old.slice(0,-1).filter(s=>s.durationMs>0).length)
+ for(let i=1;i<withCues.length;i++){
+  if(withCues[i].phase!=='announce')continue
+  assert.equal(withCues[i].phase,'announce')
+  assert.equal(withCues[i].announces,withCues[i+1].phase)
+  assert.equal(withCues[i].durationMs,3000)
+  assert.deepEqual(withCues[i].stations,withCues[i+1].stations)
+ }
+ const clock={...initialClock(withCues),startedAt:1000}
+ assert.equal(project(withCues,clock,30999).step.phase,'work')
+ assert.equal(project(withCues,clock,31000).step.phase,'announce')
+ assert.equal(project(withCues,clock,31000).step.announces,'rotate')
+ assert.equal(project(withCues,clock,33999).remainingMs,1)
+ assert.equal(project(withCues,clock,34000).step.phase,'rotate')
+ assert.equal(project(withCues,clock,34000).remainingMs,15000)
+ assert.deepEqual(buildTimeline({...fixture,announcementSeconds:0}),old)
+})
+test('announce phases support pause and preserve manual block holds and completion',()=>{
+ const t=buildTimeline({...fixture,announcementSeconds:3}), clock={...initialClock(t),startedAt:1000}
+ const a=project(t,clock,32000),pause=clockAt(a,32000,false)
+ assert.equal(a.step.phase,'announce')
+ assert.equal(project(t,pause,60000).remainingMs,2000)
+ assert.equal(project(t,{...pause,startedAt:60000},62000).step.phase,'rotate')
+ const hold=t.findIndex(s=>s.phase==='hold')
+ assert.equal(t[hold-1].announces,'hold')
+ const later=1000+t.slice(0,hold).reduce((a,s)=>a+s.durationMs,0)+10000
+ assert.equal(project(t,clock,later).step.phase,'hold')
+ const auto=buildTimeline({...fixture,autoBlocks:true,announcementSeconds:3})
+ assert.ok(auto.some(s=>s.phase==='announce'&&s.announces==='block'))
+ assert.ok(auto.some(s=>s.phase==='announce'&&s.announces==='done'))
+ assert.equal(project(auto,{...initialClock(auto),startedAt:0},auto.reduce((n,s)=>n+s.durationMs,0)+1).step.phase,'done')
+})
+test('paused session timing changes remap the actual phase, not the former array index',()=>{
+ const old=buildTimeline(fixture),withCues=buildTimeline({...fixture,announcementSeconds:3})
+ const oldPhase=old.find(s=>s.phase==='work'&&s.block===1&&s.round===1&&s.rotation===2)
+ const mapped=withCues[remapPhase(oldPhase,withCues)]
+ assert.deepEqual(mapped,oldPhase)
+ const announce=withCues.find(s=>s.phase==='announce'&&s.announces==='rotate')
+ assert.equal(old[remapPhase(announce,old)].phase,'rotate')
+ const hold=old.find(s=>s.phase==='hold')
+ const fullyAuto=buildTimeline({...fixture,autoBlocks:true,announcementSeconds:3})
+ assert.equal(fullyAuto[remapPhase(hold,fullyAuto)].phase,'block')
+})
+test('the rotation announcement previews the same station assignments as the upcoming rotation',()=>{
+ const steps=buildTimeline({...fixture,announcementSeconds:3}),a=steps.findIndex(s=>s.phase==='announce'&&s.announces==='rotate')
+ assert.deepEqual([0,1,2,3].map(p=>stationFor(steps[a],blocksOf(workout)[0],p,true)),[0,1,2,3].map(p=>stationFor(steps[a+1],blocksOf(workout)[0],p,true)))
+})
+test('audio cues fire once per phase entry, not on ticks or stale catch-up',()=>{
+ const timeline=buildTimeline({...fixture,announcementSeconds:3}),clock={...initialClock(timeline),startedAt:0}
+ const cue=at=>cueSnapshot(project(timeline,clock,at))
+ const paused=cueSnapshot(project(timeline,initialClock(timeline),0))
+ assert.equal(phaseCue(paused,cue(0)),'work')
+ assert.equal(phaseCue(cue(29900),cue(30000)),'rotate')
+ assert.equal(phaseCue(cue(30000),cue(31000)),null)
+ assert.equal(phaseCue(cue(32900),cue(33000)),'start')
+ assert.equal(phaseCue(null,cue(33000)),null)
+ assert.equal(phaseCue(cue(29900),cue(33000)),null)
+ const old=buildTimeline(fixture), oldClock={...initialClock(old),startedAt:0}
+ assert.equal(phaseCue(cueSnapshot(project(old,oldClock,29900)),cueSnapshot(project(old,oldClock,30000))),'rotate')
+ const end=timeline.findIndex(s=>s.phase==='hold')
+ const beforeHold=timeline.slice(0,end-1).reduce((n,s)=>n+s.durationMs,0)
+ assert.equal(phaseCue(cue(beforeHold-100),cue(beforeHold)),'hold')
+ assert.equal(phaseCue(cue(beforeHold),cue(beforeHold+3000)),null)
 })

@@ -28,6 +28,7 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
   const blocks=blocksOf(session.workout),step=state.step,block=blocks[step.block]
   const phase=effectivePhase(step),announcing=step.phase==='announce'
   const highlighted=!stale&&state.running&&!announcing&&(phase==='work'||phase==='rotate')
+  const rotating=highlighted&&phase==='rotate'
   const showPreview=!stale&&(phase==='work'||phase==='rotate')
   const assignments=step.stations.filter(s=>s!==null)
   const activeSlotCount=assignments.length
@@ -49,7 +50,7 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
       </section>
       <section className="es-tv-panel es-tv-timer"><div className="es-kicker">Master timer</div><CircularTimer state={state} stale={stale}/><strong>Rotation {rotation+1} / {step.rotations}</strong></section>
     </div>
-    <div className="es-tv-group-heading"><h2>Training groups</h2><span>{stale?'SYNC DELAYED — WAIT FOR COACH':announcing?'GET READY — NOT WORKING YET':phase==='rotate'?'NEXT STATION ASSIGNMENTS':phase==='work'&&state.running?'GOLD OUTLINE = WORKING STATION':phase==='work'?'PAUSED — ASSIGNMENTS SHOWN':PHASE_LABEL[step.phase]}</span></div>
+    <div className="es-tv-group-heading"><h2>Training groups</h2><span>{stale?'SYNC DELAYED — WAIT FOR COACH':announcing?'GET READY — NOT WORKING YET':phase==='rotate'?(rotating?'PULSING GOLD OUTLINE = NEXT STATION':'PAUSED — NEXT STATION ASSIGNMENTS'):phase==='work'&&state.running?'GOLD OUTLINE = WORKING STATION':phase==='work'?'PAUSED — ASSIGNMENTS SHOWN':PHASE_LABEL[step.phase]}</span></div>
     <div className="es-tv-groups" style={{'--group-count':Math.min(6,Math.max(1,session.groups.length))} as React.CSSProperties}>
       {session.groups.map((g)=><section key={g.id} className="es-tv-group"><header><strong>{g.name}</strong><span>{g.players.length} athletes</span></header><div className="es-tv-athletes">
         {Array.from({length:step.rotations},(_,i)=>{
@@ -58,7 +59,7 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
           const station=showPreview?stationFor(step,block,i,true):null
           const load=station?targetLoad(session,athlete,station):null
           const rest=stale?'Wait for coach':announcing?'Get ready':phase==='done'?'Complete':phase==='hold'?'Await coach':phase==='rest'?'Group rest':phase==='exercise'||phase==='block'?'Transition':'Rest / Spotter'
-          return <div key={athlete.id} className={'es-tv-athlete '+(station?(highlighted?'active':'assigned'):'rest')}><div><strong>{athlete.first_name} {athlete.last_name}</strong><span>{station?.exercise.name||rest}</span></div><b className={load?.weight===null?'es-load-text':''}>{load?load.weight!==null?<>{load.weight}<small> LB</small></>:load.text:'—'}</b></div>
+          return <div key={athlete.id} className={'es-tv-athlete '+(station?(highlighted?(rotating?'active rotating':'active'):'assigned'):'rest')}><div><strong>{athlete.first_name} {athlete.last_name}</strong><span>{station?.exercise.name||rest}</span></div><b className={load?.weight===null?'es-load-text':''}>{load?load.weight!==null?<>{load.weight}<small> LB</small></>:load.text:'—'}</b></div>
         })}
       </div></section>)}
     </div>

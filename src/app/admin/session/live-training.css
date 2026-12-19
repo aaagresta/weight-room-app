@@ -94,3 +94,10 @@
 @media(prefers-reduced-motion:reduce){.es-announcement.pulse{animation:none}}
 .es-audio-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.es-tv .es-audio-controls .es-sound-off{background:#f4ca43;border-color:#f4ca43;color:#122848}.es-tv .es-audio-controls .es-sound-on{background:#193c35;border-color:#56dc9a;color:#a4f0c2}
 .es-tv:fullscreen .es-tv-headright .es-audio-controls button{display:inline-flex;align-items:center;justify-content:center}.es-audio-error{color:#ffcfca;background:#492923;padding:8px 16px;font-size:13px;font-weight:700}
+
+/* Rotation cue: animate only the outline of athletes with an upcoming station.
+   Keep names and prescribed loads readable; keep the animation slow, localized,
+   and disabled for viewers who prefer reduced motion. */
+.es-tv-athlete.active.rotating{animation:es-rotation-outline 1.5s ease-in-out infinite}
+@keyframes es-rotation-outline{0%,100%{border-color:#f4ca43;box-shadow:inset 0 0 0 2px #f4ca4366,0 0 7px #f4ca4366}50%{border-color:#997927;box-shadow:inset 0 0 0 0 #f4ca4300,0 0 0 #f4ca4300}}
+@media(prefers-reduced-motion:reduce){.es-tv-athlete.active.rotating{animation:none}}

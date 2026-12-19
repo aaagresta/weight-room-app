@@ -9,7 +9,7 @@ export function sessionScope():Scope {
   // Unknown/developer hosts always use the isolated preview session.
   if(typeof window==='undefined')return 'preview'
   const host=window.location.hostname
-  return host==='weight-room-app.vercel.app'||host==='weight-room-app-aaron-agrestas-projects.vercel.app'||host==='weight-room-app-git-main-aaron-agrestas-projects.vercel.app'||process.env.NEXT_PUBLIC_VERCEL_ENV==='production'?'production':'preview'
+  return host==='eaglestrength.vercel.app'||host==='weight-room-app.vercel.app'||host==='weight-room-app-aaron-agrestas-projects.vercel.app'||host==='weight-room-app-git-main-aaron-agrestas-projects.vercel.app'||process.env.NEXT_PUBLIC_VERCEL_ENV==='production'?'production':'preview'
 }
 export function useLiveTraining() {
   const [scope,setScope]=useState<Scope|null>(null)

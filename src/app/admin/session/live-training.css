@@ -101,3 +101,5 @@
 .es-tv-athlete.active.rotating{animation:es-rotation-outline 1.5s ease-in-out infinite}
 @keyframes es-rotation-outline{0%,100%{border-color:#f4ca43;box-shadow:inset 0 0 0 2px #f4ca4366,0 0 7px #f4ca4366}50%{border-color:#997927;box-shadow:inset 0 0 0 0 #f4ca4300,0 0 0 #f4ca4300}}
 @media(prefers-reduced-motion:reduce){.es-tv-athlete.active.rotating{animation:none}}
+
+.es-setup-status{display:grid;gap:4px;margin-top:10px;padding:10px 12px;border:1px solid #b4d5c7;background:#eff9f3;color:#23493c;border-radius:6px;font-size:12px}.es-setup-status.pending{background:#fff5d6;border-color:#e5bd50;color:#644604}.es-setup-status strong{font-size:13px}.es-setup-status span{line-height:1.4}.es-group-fieldset{border:0;padding:0;margin:0;min-width:0}.es-draft-groups{border-color:#8daed7}.es-draft-groups>p{margin:0 0 8px;line-height:1.4}

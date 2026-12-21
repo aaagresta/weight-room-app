@@ -3,13 +3,13 @@ import React,{useEffect,useMemo,useRef,useState} from 'react'
 import Link from 'next/link'
 import {supabase} from '@/lib/supabase'
 import {useLiveTraining} from '@/lib/live-training-sync'
-import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,normalizedLift,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
+import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,normalizedLift,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,sameTrainingGroups,resizeTrainingGroups,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
 import {CircularTimer} from './components/room-display'
 import './live-training.css'
 
 const timingLabels:Record<keyof Timing,string>={work:'Work interval',rotate:'Rotate stations',rest:'Between rounds',exercise:'Between exercises',block:'Between blocks'}
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
-const groupList=(count:number):TrainingGroup[]=>Array.from({length:count},(_,i)=>({id:crypto.randomUUID(),name:'Group '+(i+1),players:[]}))
+const groupList=(count:number):TrainingGroup[]=>resizeTrainingGroups([],count,()=>crypto.randomUUID())
 export default function LiveTrainingConsole(){
  const sync=useLiveTraining(),session=sync.row?.payload
  const [roster,setRoster]=useState<Athlete[]>([]),[workouts,setWorkouts]=useState<Workout[]>([]),[date,setDate]=useState(today),[team,setTeam]=useState('All'),[workoutId,setWorkoutId]=useState('')
@@ -22,7 +22,8 @@ export default function LiveTrainingConsole(){
  const steps=useMemo(()=>session?buildTimeline(session):[],[session])
  const state=session?project(steps,session.clock,sync.now):null
  const blocks=useMemo(()=>session?blocksOf(session.workout):[],[session])
- const selected=workouts.find(w=>w.id===workoutId)||(session?.workout.id===workoutId?session?.workout:undefined)
+ const matchesSelection=(w:Workout)=>w.id===workoutId&&w.workout_date===date&&(team==='All'||w.team_level===team)
+ const selected=workouts.find(matchesSelection)||(session&&matchesSelection(session.workout)?session.workout:undefined)
  const draftBlocks=selected?blocksOf(selected):[]
  const overrideBlock=draftBlocks.find(b=>b.id===overrideId)||draftBlocks[0]
  const timing=overrideBlock&&blockTiming[overrideBlock.id]?blockTiming[overrideBlock.id]:defaults
@@ -32,15 +33,38 @@ export default function LiveTrainingConsole(){
  const unassigned=filtered.filter(p=>!assigned.has(p.id)&&((p.first_name+' '+p.last_name).toLowerCase().includes(search.toLowerCase())))
  const selectedParticipants=filtered.filter(p=>participantIds===null||participantIds.includes(p.id))
  const disabled=sync.stale||sync.loading||sync.saving||busy
+ const draftChanged=!!session&&(!selected||selected.id!==session.workout.id||!sameTrainingGroups(groups,session.groups))
+ const prepareDisabled=disabled||workoutLoading||rosterLoading||!!state?.running||!selected||!assigned.size
+ const groupBusy=sync.saving||busy
  const sessionStatus=sync.loading?'Connecting':sync.stale?'Sync delayed':!state?'Not prepared':state.step.phase==='done'?'Complete':state.step.phase==='hold'?'Waiting for coach':state.running?'Running':'Ready / paused'
 
+ function restoreRoomDraft(){
+  if(!session)return
+  setDate(session.workout.workout_date);setTeam(session.workout.team_level);setWorkoutId(session.workout.id)
+  setGroups(session.groups);setCount(session.groups.length);setParticipantIds(session.groups.flatMap(g=>g.players.map(p=>p.id)))
+  setDefaults(session.defaults);setBlockTiming(session.blockTiming);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
+  setOverrideId(blocksOf(session.workout)[0]?.id||'');setSearch('')
+ }
+ function freshDraft(){
+  if(groups.some(g=>g.players.length)&&!window.confirm('Clear the draft groups and start a new setup? The current room stays unchanged until you prepare the new session.'))return
+  const currentDay=today(),n=count||4
+  setDate(currentDay);setTeam(session?.workout.team_level||team)
+  setWorkoutId(session?.workout.workout_date===currentDay?session.workout.id:'')
+  setGroups(groupList(n));setParticipantIds(null);setBlockTiming({});setOverrideId('');setSearch('')
+  setMessage('New setup ready. Choose today’s workout and assign athletes, then save and prepare.')
+ }
  useEffect(()=>{
-  if(!sync.loading&&!hydrated.current){
+  if(!sync.loading&&!sync.stale&&!hydrated.current){
    hydrated.current=true
-   if(session){setDate(session.workout.workout_date);setTeam(session.workout.team_level);setWorkoutId(session.workout.id);setGroups(session.groups);setCount(session.groups.length);setDefaults(session.defaults);setBlockTiming(session.blockTiming);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS);setOverrideId(blocksOf(session.workout)[0]?.id||'')}
-   else setGroups(groupList(4))
+   if(session){
+    if(session.workout.workout_date===today())restoreRoomDraft()
+    else{
+     setDate(today());setTeam(session.workout.team_level);setWorkoutId('');setGroups(groupList(session.groups.length||4));setCount(session.groups.length||4)
+     setParticipantIds(null);setDefaults(session.defaults);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
+    }
+   }else setGroups(groupList(4))
   }
- },[sync.loading,session])
+ },[sync.loading,sync.stale,session])
  async function loadRoster(){
   setRosterLoading(true)
   const {data,error}=await supabase.from('athletes').select('id,first_name,last_name,team_level').order('last_name').order('first_name')
@@ -67,9 +91,15 @@ export default function LiveTrainingConsole(){
   setTeam(value);setWorkoutId('');setGroups(groupList(count));setParticipantIds(null);setOverrideId('');setBlockTiming({})
  }
  function switchWorkout(id:string){setWorkoutId(id);setBlockTiming({});setOverrideId('')}
+ function changeGroupCount(value:number){
+  const removed=groups.slice(value).reduce((n,g)=>n+g.players.length,0)
+  if(removed&&!window.confirm('Remove '+removed+' athlete assignments from the groups being removed? They will return to Unassigned.'))return
+  setCount(value);setGroups(prev=>resizeTrainingGroups(prev,value,()=>crypto.randomUUID()))
+  if(removed)setMessage(removed+' athlete assignments returned to Unassigned. Save & prepare when ready.')
+ }
  function rebuild(){
-  if(groups.some(g=>g.players.length)&&!window.confirm('Rebuild draft groups and clear the current draft assignments?'))return
-  setGroups(groupList(count))
+  if(groups.some(g=>g.players.length)&&!window.confirm('Clear all draft group assignments? The current prepared room will not change until you save and prepare.'))return
+  setGroups(groupList(count));setParticipantIds(null);setSearch('');setMessage('Draft groups cleared. Assign today’s athletes and save & prepare.')
  }
  function autoAssign(){
   if(!selectedParticipants.length){setMessage('Select at least one athlete.');return}
@@ -102,12 +132,12 @@ export default function LiveTrainingConsole(){
  async function prepare(){
   if(disabled)return
   if(!selected){setMessage('Select a saved workout first.');return}
-  const cleanGroups=groups.filter(g=>g.players.length)
+  const cleanGroups=populatedGroups(groups)
   if(!cleanGroups.length){setMessage('Assign at least one athlete to a group.');return}
   if(new Set(cleanGroups.flatMap(g=>g.players.map(p=>p.id))).size!==cleanGroups.reduce((n,g)=>n+g.players.length,0)){setMessage('An athlete is assigned more than once.');return}
   if(!blocksOf(selected).length){setMessage('The workout has no prescribed sets.');return}
   if(state?.running){setMessage('Pause the current session before replacing it.');return}
-  if(row&&!window.confirm('Prepare this setup and reset the shared room timeline? Logged player workouts are not changed.'))return
+  if(row&&!window.confirm('Save these '+cleanGroups.length+' groups with '+cleanGroups.reduce((n,g)=>n+g.players.length,0)+' athletes and restart the room at the beginning of the selected workout? Previously logged workouts will not change.'))return
   if(lock.current)return
   lock.current=true;setBusy(true)
   try{
@@ -120,7 +150,8 @@ export default function LiveTrainingConsole(){
    const timeline=buildTimeline(base)
    if(!timeline.length)throw new Error('No valid workout steps.')
    await sync.save({...base,clock:initialClock(timeline)},row?.revision??null)
-   setMessage('Session prepared. Open the TV display and press Start when ready.')
+   setGroups(cleanGroups);setCount(cleanGroups.length);setParticipantIds(cleanGroups.flatMap(g=>g.players.map(a=>a.id)))
+   setMessage('Saved '+cleanGroups.length+' groups and '+cleanGroups.reduce((n,g)=>n+g.players.length,0)+' athletes to the live room. Open TV View and press Start when ready.')
   }catch(e){setMessage('Error: '+(e instanceof Error?e.message:String(e)))}finally{lock.current=false;setBusy(false)}
  }
  async function action(action:string,blockIndex?:number){
@@ -128,7 +159,7 @@ export default function LiveTrainingConsole(){
   const now=sync.now
   let clock:Clock=clockAt(state,now)
   let next=state.index
-  if(action==='start'){if(!state.step.durationMs)return;clock=clockAt(state,now,true)}
+  if(action==='start'){if(draftChanged){setMessage('Your group or workout setup has unsaved changes. Save & prepare first, or restore the current room setup.');return}if(!state.step.durationMs)return;clock=clockAt(state,now,true)}
   else if(action==='pause')clock=clockAt(state,now,false)
   else if(action==='stop')clock=initialClock(steps,state.index)
   else if(action==='plus'||action==='minus'){
@@ -150,7 +181,7 @@ export default function LiveTrainingConsole(){
  async function applyTiming(){
   if(!session||!state||disabled)return
   if(state.running){setMessage('Pause the room before applying timer changes.');return}
-  if(workoutId!==session.workout.id){setMessage('Select the prepared workout before applying its timing settings.');return}
+  if(draftChanged){setMessage('Save & prepare your workout and groups before applying timer settings to the room.');return}
   const next={...session,defaults,blockTiming,autoBlocks,announcementSeconds:announceDelay}
   const newSteps=buildTimeline(next)
   const index=remapPhase(state.step,newSteps)
@@ -172,14 +203,18 @@ export default function LiveTrainingConsole(){
   {(sync.error||message)&&<div className={'es-notice '+(sync.error||message.startsWith('Error')?'error':'')} role="status">{sync.error?'Sync error — '+sync.error:message} {sync.error&&<button onClick={()=>void sync.refresh()}>Retry</button>}</div>}
   {sync.loading&&<p>Connecting to the shared session…</p>}
   <section className="es-panel es-setup">
-    <div className="es-panel-heading"><h1>Session setup</h1><div className="es-actions"><button onClick={()=>void loadRoster()} disabled={rosterLoading}>Refresh roster</button><button className="es-primary" disabled={disabled||workoutLoading||rosterLoading} onClick={()=>void prepare()}>Prepare session</button></div></div>
-    <div className="es-form-grid"><label>Date<input type="date" value={date} onChange={e=>{setDate(e.target.value);switchWorkout('')}}/></label><label>Team<select value={team} onChange={e=>changeTeam(e.target.value)}><option value="All">All teams</option>{teamOptions.map(t=><option key={t}>{t}</option>)}</select></label><label>Daily workout<select value={workoutId} onChange={e=>switchWorkout(e.target.value)}><option value="">{workoutLoading?'Loading…':'Select a saved workout'}</option>{workouts.map(w=><option key={w.id} value={w.id}>{w.title} · {w.team_level}</option>)}{selected&&!workouts.some(w=>w.id===selected.id)&&<option value={selected.id}>{selected.title} · Prepared workout</option>}</select></label><label>Progression mode<select value={autoBlocks?'auto':'manual'} onChange={e=>setAutoBlocks(e.target.value==='auto')}><option value="manual">Coach advances blocks</option><option value="auto">Fully automatic</option></select></label></div>
-    <p className="es-muted">Setup changes are drafts until you prepare a session. The TV continues to show the last prepared session.</p>
+    <div className="es-panel-heading"><h1>Session setup</h1><div className="es-actions"><button onClick={()=>void loadRoster()} disabled={rosterLoading}>Refresh roster</button><button type="button" disabled={groupBusy||sync.loading} onClick={freshDraft}>New setup</button>{session&&<button type="button" disabled={groupBusy||sync.loading} onClick={()=>{restoreRoomDraft();setMessage('Draft restored to the current room.')}}>Restore current room</button>}<button className="es-primary" disabled={prepareDisabled} onClick={()=>void prepare()}>Save &amp; prepare session</button></div></div>
+    <div className="es-form-grid"><label>Date<input type="date" value={date} onChange={e=>{if(e.target.value===date)return;if(assigned.size&&!window.confirm('Change the date and clear the draft group assignments?'))return;setDate(e.target.value);switchWorkout('');setGroups(groupList(count));setParticipantIds(null)}}/></label><label>Team<select value={team} onChange={e=>changeTeam(e.target.value)}><option value="All">All teams</option>{teamOptions.map(t=><option key={t}>{t}</option>)}</select></label><label>Daily workout<select value={workoutId} onChange={e=>switchWorkout(e.target.value)}><option value="">{workoutLoading?'Loading…':'Select a saved workout'}</option>{workouts.map(w=><option key={w.id} value={w.id}>{w.title} · {w.team_level}</option>)}{selected&&!workouts.some(w=>w.id===selected.id)&&<option value={selected.id}>{selected.title} · Prepared workout</option>}</select></label><label>Progression mode<select value={autoBlocks?'auto':'manual'} onChange={e=>setAutoBlocks(e.target.value==='auto')}><option value="manual">Coach advances blocks</option><option value="auto">Fully automatic</option></select></label></div>
+    <div className={'es-setup-status '+(draftChanged?'pending':'')} role="status"><strong>{draftChanged?'Unsaved setup — TV still shows the previous groups':session?'Setup matches the prepared room':'No live room prepared'}</strong><span>Draft: {selected?.title||'No workout selected'} · {populatedGroups(groups).length} populated groups · {assigned.size} athletes{session?' | Live: '+session.workout.title+' · '+session.workout.workout_date+' · '+session.groups.length+' groups · '+session.groups.reduce((n,g)=>n+g.players.length,0)+' athletes':''}</span>{state?.running?<span>Pause the current room before preparing new groups.</span>:draftChanged?<span>Save &amp; prepare the session to replace the live groups and reset the timer.</span>:null}</div>
+  </section>
+  <section className="es-panel es-draft-groups"><div className="es-panel-heading"><h2>Today’s training groups <span className="es-muted">Draft · {assigned.size} assigned</span></h2><div className="es-actions"><label className="es-inline">Group count<select value={count} disabled={groupBusy} onChange={e=>changeGroupCount(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label><button disabled={groupBusy} onClick={rebuild}>Clear groups</button><button className="es-primary" disabled={groupBusy||rosterLoading} onClick={autoAssign}>Auto assign selected</button><button className="es-gold" disabled={prepareDisabled} onClick={()=>void prepare()}>Save groups &amp; prepare</button></div></div>
+   <p className="es-muted">Choose today’s athletes, auto assign or move them manually, then save groups &amp; prepare. Empty groups are not displayed on the TV.</p><fieldset disabled={groupBusy} className="es-group-fieldset"><details className="es-select-athletes"><summary>Choose athletes for auto assignment ({selectedParticipants.length} selected)</summary><div className="es-actions"><button onClick={()=>setParticipantIds(null)}>Select all</button><button onClick={()=>setParticipantIds([])}>Clear selection</button></div><div className="es-roster-checks">{filtered.map(p=><label className="es-check" key={p.id}><input type="checkbox" checked={participantIds===null||participantIds.includes(p.id)} onChange={e=>{const ids=participantIds??filtered.map(a=>a.id);setParticipantIds(e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}}/>{p.first_name} {p.last_name}</label>)}</div></details>
+   <div className="es-group-setup"><aside className="es-coach-group"><h3>Unassigned ({unassigned.length})</h3><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find athlete" aria-label="Find athlete"/><div className="es-unassigned">{unassigned.map(p=>playerRow(p,''))}{!unassigned.length&&<p className="es-muted">No unassigned matching athletes.</p>}</div></aside><div className="es-group-grid">{groups.map(g=><section key={g.id} className="es-coach-group"><h3>{g.name} <span>{g.players.length} athletes</span></h3>{g.players.map((p,i)=>playerRow(p,g.id,i,g.players.length))}{!g.players.length&&<p className="es-muted">No athletes assigned</p>}</section>)}</div></div></fieldset>
   </section>
   <div className="es-coach-grid">
     <section className="es-panel"><div className="es-panel-heading"><h2>Daily workout</h2></div>{(session?blocks:draftBlocks).length?(session?blocks:draftBlocks).map((b,i)=><button type="button" className={'es-block-button '+(state?.step.block===i?'active':'')} key={b.id+i} disabled={!session||disabled} onClick={()=>void action('block',i)}><span className="es-block-letter">{String.fromCharCode(65+i)}</span><span><strong>{b.name}</strong><small>{b.superset?'Superset':'Standard'} · {b.exercises.length} exercises</small></span></button>):<p className="es-muted">Choose a workout to show its blocks.</p>}</section>
     <section className="es-panel"><div className="es-panel-heading"><h2>Session controls</h2><span className="es-muted">{sessionStatus}</span></div><div className="es-coach-timer"><CircularTimer state={state} stale={sync.stale}/><div><strong>{state?blocks[state.step.block]?.name:'Select a workout'}</strong><p>{state?'Round '+(state.step.round+1)+' / '+state.step.rounds:'No session prepared'}</p><p>{state?'Rotation '+(state.step.rotation+(effectivePhase(state.step)==='rotate'?2:1))+' / '+state.step.rotations:''}</p>{state&&<p>{state.step.phase==='announce'?'NEXT: '+announcementLabel(state.step):PHASE_LABEL[state.step.phase]}</p>}</div></div>
-      <div className="es-controls"><button className="es-gold" disabled={disabled||!state||state.running||!state.step.durationMs} onClick={()=>void action('start')}>{state&&state.remainingMs<state.totalMs?'Resume':'Start'}</button><button disabled={disabled||!state?.running} onClick={()=>void action('pause')}>Pause</button><button className="es-danger" disabled={disabled||!state||!state.step.durationMs} onClick={()=>void action('stop')}>Stop</button></div>
+      <div className="es-controls"><button className="es-gold" disabled={disabled||draftChanged||!state||state.running||!state.step.durationMs} onClick={()=>void action('start')}>{state&&state.remainingMs<state.totalMs?'Resume':'Start'}</button><button disabled={disabled||!state?.running} onClick={()=>void action('pause')}>Pause</button><button className="es-danger" disabled={disabled||!state||!state.step.durationMs} onClick={()=>void action('stop')}>Stop</button></div>
       <div className="es-controls"><button disabled={disabled||!state?.step.durationMs} onClick={()=>void action('minus')}>− 5 sec</button><button disabled={disabled||!state?.step.durationMs} onClick={()=>void action('plus')}>+ 5 sec</button><button disabled={disabled||!state||state.index===0} onClick={()=>void action('previous')}>← Previous</button><button className="es-primary" disabled={disabled||!state||state.step.phase==='done'} onClick={()=>void action('next')}>{state?.step.phase==='announce'?'Skip announcement →':'Next →'}</button></div>
       <button className="es-full" disabled={disabled||!state||state.step.phase==='done'} onClick={()=>void action('advanceBlock')}>Advance block →</button>
     </section>
@@ -188,13 +223,10 @@ export default function LiveTrainingConsole(){
       <label className="es-check"><input type="checkbox" checked={!!(overrideBlock&&blockTiming[overrideBlock.id])} disabled={!overrideBlock} onChange={e=>setOverride(e.target.checked)}/> Override selected block</label>
       <div className="es-timing">{(Object.keys(timingLabels) as (keyof Timing)[]).map(key=><label key={key}><span>{timingLabels[key]}</span><input type="number" min={1} max={1800} value={timing[key]} onChange={e=>modifyTiming(key,Number(e.target.value))}/><small>sec</small></label>)}</div>
       <div className="es-announce-setting"><label>Announcement delay <input type="number" min={0} max={15} step={1} value={announceDelay} onChange={e=>setAnnounceDelay(announcementSeconds(Number(e.target.value)))}/><small>sec</small></label><p className="es-muted">Room-wide · 0 disables the visual delay. Enable sound on the TV itself.</p>{session&&<p className="es-muted">Current room: {session.announcementSeconds?session.announcementSeconds+' sec':'Off'}{(session.announcementSeconds??0)!==announceDelay?' · Change will apply when you save paused timer settings.':''}{session.announcementSeconds==null&&state?.running?' · Pause to enable the default announcement delay.':''}</p>}</div>
-      <button className="es-full" disabled={disabled||!state||state.running} onClick={()=>void applyTiming()}>Apply timing to paused session</button>
+      <button className="es-full" disabled={disabled||draftChanged||!state||state.running} onClick={()=>void applyTiming()}>Apply timing to paused session</button>
     </section>
   </div>
-  {session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Current station assignments</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const station=effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate'?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}</div>})}</section>)}</div></section>}
-  <section className="es-panel"><div className="es-panel-heading"><h2>Training groups <span className="es-muted">Draft · {assigned.size} assigned</span></h2><div className="es-actions"><label className="es-inline">Group count<select value={count} onChange={e=>setCount(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label><button onClick={rebuild}>Build groups</button><button className="es-primary" onClick={autoAssign}>Auto assign</button></div></div>
-   <details className="es-select-athletes"><summary>Choose athletes for auto assignment ({selectedParticipants.length} selected)</summary><div className="es-actions"><button onClick={()=>setParticipantIds(null)}>Select all</button><button onClick={()=>setParticipantIds([])}>Clear selection</button></div><div className="es-roster-checks">{filtered.map(p=><label className="es-check" key={p.id}><input type="checkbox" checked={participantIds===null||participantIds.includes(p.id)} onChange={e=>{const ids=participantIds??filtered.map(a=>a.id);setParticipantIds(e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}}/>{p.first_name} {p.last_name}</label>)}</div></details>
-   <div className="es-group-setup"><aside className="es-coach-group"><h3>Unassigned ({unassigned.length})</h3><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find athlete" aria-label="Find athlete"/><div className="es-unassigned">{unassigned.map(p=>playerRow(p,''))}{!unassigned.length&&<p className="es-muted">No unassigned matching athletes.</p>}</div></aside><div className="es-group-grid">{groups.map(g=><section key={g.id} className="es-coach-group"><h3>{g.name} <span>{g.players.length} athletes</span></h3>{g.players.map((p,i)=>playerRow(p,g.id,i,g.players.length))}{!g.players.length&&<p className="es-muted">No athletes assigned</p>}</section>)}</div></div>
-  </section>
+  {session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments (prepared room)</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const station=effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate'?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}</div>})}</section>)}</div></section>}
+
  </main>
 }

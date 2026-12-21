@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING,clockAt,remapPhase,cueSnapshot,phaseCue,upgradeAnnouncementSession,DEFAULT_ANNOUNCEMENT_SECONDS} from '../src/lib/live-training.ts'
+import {buildTimeline,blocksOf,initialClock,project,stationFor,targetLoad,DEFAULT_TIMING,clockAt,remapPhase,cueSnapshot,phaseCue,upgradeAnnouncementSession,DEFAULT_ANNOUNCEMENT_SECONDS,populatedGroups,sameTrainingGroups,resizeTrainingGroups} from '../src/lib/live-training.ts'
 const p=i=>({id:String(i),first_name:'Player',last_name:String(i),team_level:'Varsity'})
 const set=(n,percent=70)=>({setNumber:n,targetReps:5,useMax:true,percent,maxLift:'Bench Press'})
 const mk=(name,block,n)=>({name,mode:'weighted',block,sets:Array.from({length:n},(_,i)=>set(i+1))})
@@ -140,4 +140,25 @@ test('explicit zero stays off and a running legacy timeline is not shifted until
  assert.equal(upgraded.announcementSeconds,3)
  assert.deepEqual(buildTimeline(upgraded)[upgraded.clock.index],current.step)
  assert.equal(upgraded.clock.remainingMs,current.remainingMs)
+})
+
+
+test('group setup recognizes player swaps, order changes and new assignments',()=>{
+ const saved=fixture.groups
+ const cloned=saved.map(g=>({...g,players:[...g.players]}))
+ assert.ok(sameTrainingGroups(saved,cloned))
+ const switched=[{...cloned[0],players:[...cloned[0].players.slice(1),cloned[1].players[0]]},{...cloned[1],players:[...cloned[1].players.slice(1),cloned[0].players[0]]}]
+ assert.equal(sameTrainingGroups(saved,switched),false)
+ assert.equal(sameTrainingGroups(saved,[{...cloned[0],players:[...cloned[0].players].reverse()},cloned[1]]),false)
+ assert.equal(sameTrainingGroups(saved,[]),false)
+})
+test('group count changes preserve retained assignments and empty groups do not affect the live room',()=>{
+ let i=0;const newId=()=>String(++i+100)
+ const grown=resizeTrainingGroups(fixture.groups,4,newId)
+ assert.equal(grown.length,4);assert.deepEqual(grown.slice(0,2),fixture.groups)
+ assert.ok(sameTrainingGroups(fixture.groups,grown))
+ assert.equal(populatedGroups(grown).length,2)
+ const shrunk=resizeTrainingGroups(grown,1,newId)
+ assert.equal(shrunk.length,1);assert.deepEqual(shrunk[0],fixture.groups[0])
+ assert.equal(sameTrainingGroups(fixture.groups,shrunk),false)
 })

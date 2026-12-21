@@ -2,6 +2,16 @@
 // advancing the shared state: every viewer projects the same saved timeline.
 export type Athlete = { id: string; first_name: string; last_name: string; team_level: string | null }
 export type TrainingGroup = { id: string; name: string; players: Athlete[] }
+export function populatedGroups(groups:TrainingGroup[]):TrainingGroup[]{return groups.filter(g=>g.players.length>0)}
+export function sameTrainingGroups(a:TrainingGroup[],b:TrainingGroup[]):boolean{
+  const signature=(groups:TrainingGroup[])=>JSON.stringify(populatedGroups(groups).map(g=>[g.id,g.name,g.players.map(p=>p.id)]))
+  return signature(a)===signature(b)
+}
+export function resizeTrainingGroups(groups:TrainingGroup[],count:number,newId:()=>string):TrainingGroup[]{
+  const n=Math.min(12,Math.max(1,Math.floor(count)||1))
+  return Array.from({length:n},(_,i)=>groups[i]||{id:newId(),name:'Group '+(i+1),players:[]})
+}
+
 export type SetPrescription = { setNumber: number; targetReps: number; useMax: boolean; percent: number | null; maxLift: string | null }
 export type Exercise = { name: string; mode?: string; block?: { id: string; name: string; superset: boolean }; sets: SetPrescription[] }
 export type Workout = { id: string; workout_date: string; team_level: string; title: string; workout_data: { exercises: Exercise[] } }

@@ -1,5 +1,7 @@
 // A clock-driven, deterministic room schedule. No browser is responsible for
 // advancing the shared state: every viewer projects the same saved timeline.
+import type {PlateConfig} from './plate-calculator'
+
 export type Athlete = { id: string; first_name: string; last_name: string; team_level: string | null }
 export type TrainingGroup = { id: string; name: string; players: Athlete[] }
 export function populatedGroups(groups:TrainingGroup[]):TrainingGroup[]{return groups.filter(g=>g.players.length>0)}
@@ -32,6 +34,7 @@ export type SessionData = {
   announcementSeconds?: number
   maxes: Record<string, Record<string, number>>
   loads: Record<string, number>
+  plateConfig?: PlateConfig
   clock: Clock
 }
 export type Clock = { index: number; remainingMs: number; totalMs: number; startedAt: number | null }
@@ -202,3 +205,4 @@ export function targetLoad(session:SessionData, athlete:Athlete, station:Station
 }
 export function clockText(ms:number){const n=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
 export function firstStep(timeline:Step[],block:number){return timeline.findIndex(s=>s.block===block&&s.phase==='work')}
+

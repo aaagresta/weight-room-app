@@ -5,6 +5,9 @@ import {supabase} from '@/lib/supabase'
 import {useLiveTraining} from '@/lib/live-training-sync'
 import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,normalizedLift,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,sameTrainingGroups,resizeTrainingGroups,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
 import {CircularTimer} from './components/room-display'
+import {defaultPlateConfig,plateBreakdown,validPlateConfig,type PlateConfig} from '@/lib/plate-calculator'
+import {PlateBreakdown} from './components/plate-breakdown'
+import {PlateSettings} from './components/plate-settings'
 import './live-training.css'
 
 const timingLabels:Record<keyof Timing,string>={work:'Work interval',rotate:'Rotate stations',rest:'Between rounds',exercise:'Between exercises',block:'Between blocks'}
@@ -16,6 +19,7 @@ export default function LiveTrainingConsole(){
  const [count,setCount]=useState(4),[groups,setGroups]=useState<TrainingGroup[]>([]),[participantIds,setParticipantIds]=useState<string[]|null>(null),[search,setSearch]=useState('')
  const [defaults,setDefaults]=useState<Timing>({...DEFAULT_TIMING}),[blockTiming,setBlockTiming]=useState<Record<string,Timing>>({}),[autoBlocks,setAutoBlocks]=useState(false),[overrideId,setOverrideId]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const [announceDelay,setAnnounceDelay]=useState(DEFAULT_ANNOUNCEMENT_SECONDS)
+ const [plateConfig,setPlateConfig]=useState<PlateConfig>(defaultPlateConfig)
  const [rosterLoading,setRosterLoading]=useState(true),[workoutLoading,setWorkoutLoading]=useState(true)
  const hydrated=useRef(false),lock=useRef(false)
  const row=sync.row
@@ -34,7 +38,9 @@ export default function LiveTrainingConsole(){
  const selectedParticipants=filtered.filter(p=>participantIds===null||participantIds.includes(p.id))
  const disabled=sync.stale||sync.loading||sync.saving||busy
  const draftChanged=!!session&&(!selected||selected.id!==session.workout.id||!sameTrainingGroups(groups,session.groups))
- const prepareDisabled=disabled||workoutLoading||rosterLoading||!!state?.running||!selected||!assigned.size
+ const plateSettingsMatch=!!session&&!!selected&&selected.id===session.workout.id&&JSON.stringify((selected.workout_data?.exercises||[]).map(e=>[e.name,e.mode]))===JSON.stringify((session.workout.workout_data?.exercises||[]).map(e=>[e.name,e.mode]))
+ const platesChanged=JSON.stringify(plateConfig)!==JSON.stringify(session?.plateConfig??defaultPlateConfig())
+ const prepareDisabled=!validPlateConfig(plateConfig)||disabled||workoutLoading||rosterLoading||!!state?.running||!selected||!assigned.size
  const groupBusy=sync.saving||busy
  const sessionStatus=sync.loading?'Connecting':sync.stale?'Sync delayed':!state?'Not prepared':state.step.phase==='done'?'Complete':state.step.phase==='hold'?'Waiting for coach':state.running?'Running':'Ready / paused'
 
@@ -43,13 +49,15 @@ export default function LiveTrainingConsole(){
   setDate(session.workout.workout_date);setTeam(session.workout.team_level);setWorkoutId(session.workout.id)
   setGroups(session.groups);setCount(session.groups.length);setParticipantIds(session.groups.flatMap(g=>g.players.map(p=>p.id)))
   setDefaults(session.defaults);setBlockTiming(session.blockTiming);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
-  setOverrideId(blocksOf(session.workout)[0]?.id||'');setSearch('')
+  setOverrideId(blocksOf(session.workout)[0]?.id||'');setSearch('');setPlateConfig(session.plateConfig??defaultPlateConfig())
  }
  function freshDraft(){
   if(groups.some(g=>g.players.length)&&!window.confirm('Clear the draft groups and start a new setup? The current room stays unchanged until you prepare the new session.'))return
   const currentDay=today(),n=count||4
   setDate(currentDay);setTeam(session?.workout.team_level||team)
   setWorkoutId(session?.workout.workout_date===currentDay?session.workout.id:'')
+  const savedEquipment=session?session.plateConfig??defaultPlateConfig():plateConfig
+  setPlateConfig(session?.workout.workout_date===currentDay?savedEquipment:{...savedEquipment,exercises:{}})
   setGroups(groupList(n));setParticipantIds(null);setBlockTiming({});setOverrideId('');setSearch('')
   setMessage('New setup ready. Choose today’s workout and assign athletes, then save and prepare.')
  }
@@ -60,7 +68,7 @@ export default function LiveTrainingConsole(){
     if(session.workout.workout_date===today())restoreRoomDraft()
     else{
      setDate(today());setTeam(session.workout.team_level);setWorkoutId('');setGroups(groupList(session.groups.length||4));setCount(session.groups.length||4)
-     setParticipantIds(null);setDefaults(session.defaults);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
+     setParticipantIds(null);setDefaults(session.defaults);setAutoBlocks(session.autoBlocks);setAnnounceDelay(session.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS);setPlateConfig({...(session.plateConfig??defaultPlateConfig()),exercises:{}})
     }
    }else setGroups(groupList(4))
   }
@@ -88,9 +96,9 @@ export default function LiveTrainingConsole(){
  },[date,team])
  function changeTeam(value:string){
   if(groups.some(g=>g.players.length)&&!window.confirm('Change team and clear draft group assignments? The running session will not change.'))return
-  setTeam(value);setWorkoutId('');setGroups(groupList(count));setParticipantIds(null);setOverrideId('');setBlockTiming({})
+  setTeam(value);switchWorkout('');setGroups(groupList(count));setParticipantIds(null);setOverrideId('');setBlockTiming({})
  }
- function switchWorkout(id:string){setWorkoutId(id);setBlockTiming({});setOverrideId('')}
+ function switchWorkout(id:string){if(id!==workoutId)setPlateConfig(prev=>({...prev,exercises:{}}));setWorkoutId(id);setBlockTiming({});setOverrideId('')}
  function changeGroupCount(value:number){
   const removed=groups.slice(value).reduce((n,g)=>n+g.players.length,0)
   if(removed&&!window.confirm('Remove '+removed+' athlete assignments from the groups being removed? They will return to Unassigned.'))return
@@ -132,6 +140,7 @@ export default function LiveTrainingConsole(){
  async function prepare(){
   if(disabled)return
   if(!selected){setMessage('Select a saved workout first.');return}
+  if(!validPlateConfig(plateConfig)){setMessage('Check your plate calculator equipment settings.');return}
   const cleanGroups=populatedGroups(groups)
   if(!cleanGroups.length){setMessage('Assign at least one athlete to a group.');return}
   if(new Set(cleanGroups.flatMap(g=>g.players.map(p=>p.id))).size!==cleanGroups.reduce((n,g)=>n+g.players.length,0)){setMessage('An athlete is assigned more than once.');return}
@@ -146,7 +155,7 @@ export default function LiveTrainingConsole(){
    if(error)throw new Error(error.message)
    const maxes:SessionData['maxes']={}
    for(const x of data||[]){const key=normalizedLift(x.lift_name),weight=Number(x.max_weight);if(!Number.isFinite(weight)||weight<=0)continue;maxes[x.athlete_id]??={};if(maxes[x.athlete_id][key]===undefined)maxes[x.athlete_id][key]=weight}
-   const base:Omit<SessionData,'clock'>={version:1,workout:selected,groups:cleanGroups,defaults,blockTiming,autoBlocks,announcementSeconds:announceDelay,maxes,loads:{}}
+   const base:Omit<SessionData,'clock'>={version:1,workout:selected,groups:cleanGroups,defaults,blockTiming,autoBlocks,announcementSeconds:announceDelay,plateConfig,maxes,loads:{}}
    const timeline=buildTimeline(base)
    if(!timeline.length)throw new Error('No valid workout steps.')
    await sync.save({...base,clock:initialClock(timeline)},row?.revision??null)
@@ -188,6 +197,10 @@ export default function LiveTrainingConsole(){
   const clock=initialClock(newSteps,index)
   if(await commit({...next,clock}))setMessage('Timer settings applied to the current room. The current phase is reset and paused.')
  }
+ async function applyPlates(){
+  if(!session||!state||disabled||state.running||draftChanged||!plateSettingsMatch||!validPlateConfig(plateConfig))return
+  if(await commit({...session,plateConfig}))setMessage('Plate calculator settings applied to the live room. Timer and groups are unchanged.')
+ }
  async function loadOverride(athleteId:string,station:NonNullable<ReturnType<typeof stationFor>>,value:string){
   if(!session||!state||state.running||disabled)return
   const key=loadKey(athleteId,station),loads={...session.loads}
@@ -226,7 +239,9 @@ export default function LiveTrainingConsole(){
       <button className="es-full" disabled={disabled||draftChanged||!state||state.running} onClick={()=>void applyTiming()}>Apply timing to paused session</button>
     </section>
   </div>
-  {session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments (prepared room)</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const station=effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate'?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}</div>})}</section>)}</div></section>}
+  <PlateSettings config={plateConfig} setConfig={setPlateConfig} blocks={draftBlocks} apply={()=>void applyPlates()} canApply={!disabled&&!draftChanged&&plateSettingsMatch&&!!state&&!state.running} changed={platesChanged} running={!!state?.running}/>
+  {session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments (prepared room)</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const station=effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate'?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null;return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight!=null?' · '+load.weight+' lb':load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}<PlateBreakdown result={plates}/></div>})}</section>)}</div></section>}
 
  </main>
 }
+

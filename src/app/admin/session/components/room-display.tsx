@@ -1,6 +1,8 @@
 'use client'
 import React from 'react'
 import {blocksOf,stationFor,targetLoad,prescription,clockText,PHASE_LABEL,effectivePhase,announcementLabel, type SessionData, type Projection, type Step} from '@/lib/live-training'
+import {plateBreakdown} from '@/lib/plate-calculator'
+import {PlateBreakdown} from './plate-breakdown'
 import '../live-training.css'
 
 export function CircularTimer({state,stale=false}:{state:Projection|null;stale?:boolean}){
@@ -58,11 +60,13 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
           if(!athlete)return <div className="es-tv-athlete vacant" key={'vacant'+i}><div><strong>Open position</strong><span>No athlete</span></div><b>—</b></div>
           const station=showPreview?stationFor(step,block,i,true):null
           const load=station?targetLoad(session,athlete,station):null
+          const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null
           const rest=stale?'Wait for coach':announcing?'Get ready':phase==='done'?'Complete':phase==='hold'?'Await coach':phase==='rest'?'Group rest':phase==='exercise'||phase==='block'?'Transition':'Rest / Spotter'
-          return <div key={athlete.id} className={'es-tv-athlete '+(station?(highlighted?(rotating?'active rotating':'active'):'assigned'):'rest')}><div><strong>{athlete.first_name} {athlete.last_name}</strong><span>{station?.exercise.name||rest}</span></div><b className={load?.weight===null?'es-load-text':''}>{load?load.weight!==null?<>{load.weight}<small> LB</small></>:load.text:'—'}</b></div>
+          return <div key={athlete.id} className={'es-tv-athlete '+(station?(highlighted?(rotating?'active rotating':'active'):'assigned'):'rest')}><div><strong>{athlete.first_name} {athlete.last_name}</strong><span>{station?.exercise.name||rest}</span></div><b className={load?.weight===null?'es-load-text':''}>{load?load.weight!==null?<>{load.weight}<small> LB</small></>:load.text:'—'}</b><PlateBreakdown result={plates}/></div>
         })}
       </div></section>)}
     </div>
     <footer className="es-tv-footer"><span><b>UP NEXT</b> {stale?'Wait for coach':nextLabel(steps,state)}</span><span>{scope==='preview'?'PREVIEW · ':''}{session.groups.length} GROUPS · {session.groups.reduce((n,g)=>n+g.players.length,0)} ATHLETES</span></footer>
   </div>
 }
+

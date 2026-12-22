@@ -166,16 +166,16 @@ export default function LiftsPage() {
   }, [logs, players, teamFilter])
 
   return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
-      <h1 style={{ marginBottom: 8 }}>Lift Logging</h1>
-      <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
+    <div className="eagle-legacy-page" style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: 'auto', color: '#14233c' }}>
+      <div className="eagle-legacy-header"><h1 style={{ marginBottom: 8 }}>Lift Logging</h1>
+      <p style={{ color: '#536278', marginBottom: 20 }}>
         Record sets, weights, and reps for each athlete.
-      </p>
+      </p></div>
 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
           gap: 12,
           marginBottom: 20,
         }}
@@ -191,7 +191,7 @@ export default function LiftsPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
             gap: 12,
             marginBottom: 12,
           }}
@@ -227,7 +227,7 @@ export default function LiftsPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: 12,
               marginBottom: 12,
             }}
@@ -300,7 +300,7 @@ export default function LiftsPage() {
         {loading && <p>Loading logs...</p>}
 
         {!loading && logsWithNames.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No lift logs for this date yet.</p>
+          <p style={{ color: '#536278' }}>No lift logs for this date yet.</p>
         )}
 
         {!loading && logsWithNames.length > 0 && (
@@ -309,7 +309,7 @@ export default function LiftsPage() {
               <div key={log.id} style={logCardStyle}>
                 <div>
                   <div style={{ fontWeight: 700 }}>{log.athleteName}</div>
-                  <div style={{ color: '#a1a1aa', fontSize: 14 }}>{log.team}</div>
+                  <div style={{ color: '#536278', fontSize: 14 }}>{log.team}</div>
                 </div>
 
                 <div>
@@ -361,40 +361,40 @@ function StatCard({ label, value }: { label: string; value: string }) {
 }
 
 const statCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const statLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 14,
   marginBottom: 8,
 }
 
 const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
+  color: '#14233c',
   fontSize: 24,
   fontWeight: 700,
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const smallLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 12,
   marginBottom: 4,
 }
@@ -403,17 +403,17 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
 }
 
 const buttonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
   cursor: 'pointer',
 }
 
@@ -427,12 +427,13 @@ const deleteButtonStyle: React.CSSProperties = {
 }
 
 const logCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 10,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'grid',
   gridTemplateColumns: '1.3fr 1fr 0.7fr 0.7fr 0.7fr 1fr auto',
   gap: 12,
   alignItems: 'center',
 }
+

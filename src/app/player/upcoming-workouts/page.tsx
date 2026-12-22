@@ -171,15 +171,15 @@ export default function UpcomingWorkoutsPage() {
   }, [assignments, workouts])
 
   return (
-    <div
+    <div className="eagle-legacy-page"
       style={{
         padding: 24,
-        backgroundColor: '#000000',
-        minHeight: '100vh',
-        color: '#ffffff',
+        backgroundColor: '#f3f5f8',
+        minHeight: 'auto',
+        color: '#14233c',
       }}
     >
-      <div
+      <div className="eagle-legacy-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -191,35 +191,22 @@ export default function UpcomingWorkoutsPage() {
       >
         <div>
           <h1 style={{ marginBottom: 8 }}>Upcoming Workouts</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Only workouts your coaches have assigned to you.
           </p>
         </div>
 
-        <a
-          href="/player/dashboard"
-          style={{
-            padding: '10px 14px',
-            borderRadius: 10,
-            border: '1px solid #52525b',
-            backgroundColor: '#18181b',
-            color: '#ffffff',
-            textDecoration: 'none',
-          }}
-        >
-          Back to Dashboard
-        </a>
       </div>
 
       {athlete && (
-        <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
+        <p style={{ color: '#536278', marginBottom: 20 }}>
           {athlete.first_name} {athlete.last_name}
           {athlete.team_level ? ` • ${athlete.team_level}` : ''}
         </p>
       )}
 
       {message && (
-        <p style={{ color: '#f87171', marginBottom: 20 }}>
+        <p style={{ color: '#991b1b', marginBottom: 20 }}>
           {message}
         </p>
       )}
@@ -229,13 +216,13 @@ export default function UpcomingWorkoutsPage() {
       {!loading && upcomingRows.length === 0 && (
         <div
           style={{
-            border: '1px solid #3f3f46',
+            border: '1px solid #dbe1e9',
             borderRadius: 12,
             padding: 16,
-            backgroundColor: '#18181b',
+            backgroundColor: '#ffffff',
           }}
         >
-          <p style={{ color: '#d4d4d8', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             No upcoming workouts assigned yet.
           </p>
         </div>
@@ -250,15 +237,15 @@ export default function UpcomingWorkoutsPage() {
               <div
                 key={assignment.id}
                 style={{
-                  border: '1px solid #3f3f46',
+                  border: '1px solid #dbe1e9',
                   borderRadius: 12,
                   padding: 16,
-                  backgroundColor: '#18181b',
+                  backgroundColor: '#ffffff',
                 }}
               >
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 20, fontWeight: 700 }}>{workout.title}</div>
-                  <div style={{ color: '#a1a1aa' }}>
+                  <div style={{ color: '#536278' }}>
                     Assigned for {assignment.assigned_date}
                   </div>
                 </div>
@@ -278,10 +265,10 @@ export default function UpcomingWorkoutsPage() {
                     <div
                       key={index}
                       style={{
-                        border: '1px solid #52525b',
+                        border: '1px solid #dbe1e9',
                         borderRadius: 10,
                         padding: 12,
-                        backgroundColor: '#27272a',
+                        backgroundColor: '#f8fafc',
                       }}
                     >
                       <div style={{ fontWeight: 700 }}>{exercise.name}</div>
@@ -303,3 +290,4 @@ export default function UpcomingWorkoutsPage() {
     </div>
   )
 }
+

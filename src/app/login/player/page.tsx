@@ -30,23 +30,23 @@ export default function PlayerLogin() {
 
   return(
 
-    <div style={{
+    <div className="eagle-auth" style={{
       minHeight:'100vh',
-      background:'#000',
+      background:'#0c1f3a',
       color:'#fff',
       display:'flex',
       justifyContent:'center',
       alignItems:'center'
     }}>
 
-      <form onSubmit={login} style={{
-        background:'#18181b',
+      <form className="eagle-auth-card" onSubmit={login} style={{
+        background:'#10233f',
         padding:30,
         borderRadius:10,
-        width:350
+        width:'100%',maxWidth:440
       }}>
 
-        <h2>Player Login</h2>
+        <div className="eagle-auth-brand"><img src="/logo.png" alt="Valley Christian Eagles"/><strong>EAGLE STRENGTH</strong></div><h2>Player Login</h2>
 
         <input
         placeholder="Email"
@@ -82,7 +82,7 @@ const input = {
   marginBottom:10,
   borderRadius:8,
   border:'1px solid #444',
-  background:'#27272a',
+  background:'#1c365b',
   color:'#fff'
 }
 
@@ -91,7 +91,8 @@ const button = {
   padding:12,
   borderRadius:8,
   border:'none',
-  background:'#16a34a',
-  color:'#fff',
+  background:'#eab83e',
+  color:'#10233f',
   cursor:'pointer'
 }
+

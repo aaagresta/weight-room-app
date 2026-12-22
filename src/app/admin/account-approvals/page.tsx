@@ -228,11 +228,11 @@ export default function AccountApprovalsPage() {
   )
 
   return (
-    <div style={pageStyle}>
-      <div style={headerStyle}>
+    <div className="eagle-legacy-page" style={pageStyle}>
+      <div className="eagle-legacy-header" style={headerStyle}>
         <div>
           <h1 style={{ marginBottom: 8 }}>Account Approvals</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Approve new player and coach accounts.
           </p>
         </div>
@@ -252,7 +252,7 @@ export default function AccountApprovalsPage() {
 
       {!loading && pendingProfiles.length === 0 && (
         <div style={panelStyle}>
-          <p style={{ color: '#d4d4d8', margin: 0 }}>No pending accounts.</p>
+          <p style={{ color: '#536278', margin: 0 }}>No pending accounts.</p>
         </div>
       )}
 
@@ -262,7 +262,7 @@ export default function AccountApprovalsPage() {
             <h2 style={{ marginTop: 0 }}>Coach Requests</h2>
 
             {pendingCoachProfiles.length === 0 ? (
-              <p style={{ color: '#d4d4d8', margin: 0 }}>No pending coach requests.</p>
+              <p style={{ color: '#536278', margin: 0 }}>No pending coach requests.</p>
             ) : (
               <div style={{ display: 'grid', gap: 12 }}>
                 {pendingCoachProfiles.map((profile) => (
@@ -271,7 +271,7 @@ export default function AccountApprovalsPage() {
                       <div style={{ fontSize: 18, fontWeight: 700 }}>
                         {profile.full_name || 'Unnamed User'}
                       </div>
-                      <div style={{ color: '#a1a1aa', marginBottom: 8 }}>
+                      <div style={{ color: '#536278', marginBottom: 8 }}>
                         {profile.email || 'No email'}
                       </div>
                       <div>
@@ -298,7 +298,7 @@ export default function AccountApprovalsPage() {
             <h2 style={{ marginTop: 0 }}>Player Requests</h2>
 
             {pendingPlayerProfiles.length === 0 ? (
-              <p style={{ color: '#d4d4d8', margin: 0 }}>No pending player requests.</p>
+              <p style={{ color: '#536278', margin: 0 }}>No pending player requests.</p>
             ) : (
               <div style={{ display: 'grid', gap: 12 }}>
                 {pendingPlayerProfiles.map((profile) => (
@@ -307,7 +307,7 @@ export default function AccountApprovalsPage() {
                       <div style={{ fontSize: 18, fontWeight: 700 }}>
                         {profile.full_name || 'Unnamed User'}
                       </div>
-                      <div style={{ color: '#a1a1aa', marginBottom: 8 }}>
+                      <div style={{ color: '#536278', marginBottom: 8 }}>
                         {profile.email || 'No email'}
                       </div>
                       <div>
@@ -359,9 +359,9 @@ export default function AccountApprovalsPage() {
 
 const pageStyle: React.CSSProperties = {
   padding: 24,
-  backgroundColor: '#000000',
-  minHeight: '100vh',
-  color: '#ffffff',
+  backgroundColor: '#f3f5f8',
+  minHeight: 'auto',
+  color: '#14233c',
 }
 
 const headerStyle: React.CSSProperties = {
@@ -374,17 +374,17 @@ const headerStyle: React.CSSProperties = {
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const cardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 10,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'flex',
   justifyContent: 'space-between',
   gap: 16,
@@ -395,16 +395,16 @@ const cardStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
 }
 
 const approveButtonStyle: React.CSSProperties = {
@@ -428,8 +428,8 @@ const rejectButtonStyle: React.CSSProperties = {
 const navLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }

@@ -1,9 +1,9 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../../lib/supabase'
+import {loadAttendanceRecords} from '@/lib/attendance-data'
 
 type Athlete = {
   id: string
@@ -97,9 +97,7 @@ export default function PlayerLeaderboardPage() {
         .from('player_lift_maxes')
         .select('athlete_id, lift_name, max_weight'),
 
-      supabase
-        .from('player_attendance_logs')
-        .select('athlete_id, status'),
+      loadAttendanceRecords().then(data=>({data,error:null})).catch(e=>({data:[],error:e instanceof Error?e:new Error(String(e))})),
     ])
 
     if (athletesResult.error) {
@@ -116,8 +114,6 @@ export default function PlayerLeaderboardPage() {
 
     if (attendanceResult.error) {
       setMessage(`Could not load attendance: ${attendanceResult.error.message}`)
-      setLoading(false)
-      return
     }
 
     setAthletes((athletesResult.data as Athlete[]) || [])
@@ -236,7 +232,7 @@ export default function PlayerLeaderboardPage() {
 
   if (loading) {
     return (
-      <div style={pageStyle}>
+      <div className="eagle-legacy-page" style={pageStyle}>
         <p>Loading leaderboard...</p>
       </div>
     )
@@ -244,22 +240,14 @@ export default function PlayerLeaderboardPage() {
 
   return (
     <div style={pageStyle}>
-      <div style={topBarStyle}>
+      <div className="eagle-legacy-header" style={topBarStyle}>
         <div>
           <h1 style={{ margin: '0 0 6px 0', fontSize: 34 }}>Team Leaderboard</h1>
-          <p style={{ margin: 0, color: '#94a3b8' }}>
+          <p style={{ margin: 0, color: '#536278' }}>
             Top 10 leaders across strength, attendance, and speed.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <Link href="/player/dashboard" style={navLinkStyle}>
-            Dashboard
-          </Link>
-          <Link href="/player/workout" style={navLinkStyle}>
-            My Workout
-          </Link>
-        </div>
       </div>
 
       {message && <div style={messageStyle}>{message}</div>}
@@ -335,10 +323,9 @@ function LeaderboardList({
 }
 
 const pageStyle: React.CSSProperties = {
-  minHeight: '100vh',
-  background:
-    'linear-gradient(180deg, #020617 0%, #000000 220px, #000000 100%)',
-  color: '#ffffff',
+  minHeight: 'auto',
+  background: '#f3f5f8',
+  color: '#14233c',
   padding: 24,
 }
 
@@ -351,28 +338,18 @@ const topBarStyle: React.CSSProperties = {
   marginBottom: 20,
 }
 
-const navLinkStyle: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #475569',
-  backgroundColor: '#111827',
-  color: '#ffffff',
-  textDecoration: 'none',
-  fontWeight: 700,
-}
-
 const messageStyle: React.CSSProperties = {
   marginBottom: 16,
   padding: 12,
   borderRadius: 10,
-  backgroundColor: '#18181b',
-  border: '1px solid #3f3f46',
-  color: '#f87171',
+  backgroundColor: '#ffffff',
+  border: '1px solid #dbe1e9',
+  color: '#991b1b',
 }
 
 const contentGridStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '1fr 1fr',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 410px), 1fr))',
   gap: 16,
   alignItems: 'start',
 }
@@ -383,17 +360,16 @@ const columnStyle: React.CSSProperties = {
 }
 
 const sectionStyle: React.CSSProperties = {
-  border: '1px solid #334155',
+  border: '1px solid #dbe1e9',
   borderRadius: 16,
-  backgroundColor: '#111827',
+  backgroundColor: '#ffffff',
   overflow: 'hidden',
 }
 
 const sectionHeaderStyle: React.CSSProperties = {
   padding: '14px 16px',
-  borderBottom: '1px solid #334155',
-  background:
-    'linear-gradient(135deg, rgba(30,41,59,1) 0%, rgba(15,23,42,1) 100%)',
+  borderBottom: '1px solid #dbe1e9',
+  background: '#e9eff8',
 }
 
 const listWrapStyle: React.CSSProperties = {
@@ -402,40 +378,42 @@ const listWrapStyle: React.CSSProperties = {
 
 const headerRowStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '56px 1.6fr 0.8fr 0.8fr',
+  gridTemplateColumns: '32px minmax(0, 1.6fr) minmax(0, .8fr) minmax(0, .8fr)',
   gap: 10,
-  padding: '10px 16px',
+  padding: '10px 12px',
   fontSize: 12,
   fontWeight: 800,
-  color: '#94a3b8',
-  borderBottom: '1px solid #273449',
+  color: '#536278',
+  borderBottom: '1px solid #dbe1e9',
   textTransform: 'uppercase',
   letterSpacing: 0.4,
 }
 
 const itemRowStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '56px 1.6fr 0.8fr 0.8fr',
+  gridTemplateColumns: '32px minmax(0, 1.6fr) minmax(0, .8fr) minmax(0, .8fr)',
   gap: 10,
-  padding: '12px 16px',
-  borderBottom: '1px solid #1f2937',
+  padding: '12px',
+  borderBottom: '1px solid #dbe1e9',
   alignItems: 'center',
 }
 
 const rankCellStyle: React.CSSProperties = {
   fontWeight: 900,
   fontSize: 18,
-  color: '#93c5fd',
+  color: '#164e96',
 }
 
 const nameCellStyle: React.CSSProperties = {
   fontWeight: 700,
-  fontSize: 15,
+  fontSize: 14,
+  overflowWrap: 'anywhere',
 }
 
 const teamCellStyle: React.CSSProperties = {
-  color: '#cbd5e1',
-  fontSize: 14,
+  color: '#536278',
+  fontSize: 13,
+  overflowWrap: 'anywhere',
 }
 
 const valueCellStyle: React.CSSProperties = {
@@ -446,5 +424,5 @@ const valueCellStyle: React.CSSProperties = {
 
 const emptyStyle: React.CSSProperties = {
   padding: 16,
-  color: '#94a3b8',
+  color: '#536278',
 }

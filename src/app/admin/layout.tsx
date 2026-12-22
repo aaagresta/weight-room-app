@@ -1,113 +1,18 @@
-"use client";
+'use client'
+import React,{useEffect,useState} from 'react'
+import {usePathname,useRouter} from 'next/navigation'
+import {requireAdmin} from '@/lib/admin'
+import {EagleShell} from '@/components/eagle-shell'
 
-import Image from "next/image";
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { requireAdmin } from "@/lib/admin";
-import { usePathname, useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
-
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const pathname = usePathname();
-
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const isTvPage = pathname === "/admin/session/tv";
-
-  useEffect(() => {
-    (async () => {
-      const res = await requireAdmin();
-      if (!res.ok) {
-        router.push("/dashboard");
-        return;
-      }
-      setReady(true);
-    })().catch((e) => setError(e?.message ?? "Admin check failed"));
-  }, [router]);
-
-  async function signOut() {
-    await supabase.auth.signOut();
-    router.push("/");
-  }
-
-  if (!ready) {
-    if (isTvPage) {
-      return (
-        <main
-          style={{
-            width: "100vw",
-            height: "100vh",
-            margin: 0,
-            padding: 0,
-            overflow: "hidden",
-            backgroundColor: "#000000",
-            color: "#ffffff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {error ? <div style={{ color: "crimson" }}>{error}</div> : <div>Checking admin access…</div>}
-        </main>
-      );
-    }
-
-    return (
-      <main style={{ width: "100%", maxWidth: 1920, boxSizing: "border-box", margin: "16px auto", padding: "clamp(12px, 2vw, 28px)" }}>
-        {error ? <div style={{ color: "crimson" }}>{error}</div> : <div>Checking admin access…</div>}
-      </main>
-    );
-  }
-
-  if (isTvPage) {
-    return (
-      <main
-        style={{
-          width: "100vw",
-          height: "100vh",
-          margin: 0,
-          padding: 0,
-          overflow: "hidden",
-          backgroundColor: "#000000",
-        }}
-      >
-        {children}
-      </main>
-    );
-  }
-
-  return (
-    <main style={{ width: "100%", maxWidth: 1920, boxSizing: "border-box", margin: "16px auto", padding: "clamp(12px, 2vw, 28px)" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <div>
-          <div style={{ opacity: 0.75, fontSize: 17 }}>Admin Dashboard</div>
-          <Image src="/logo.png" alt="VCS Logo" width={100} height={60} priority />
-          <div style={{ fontSize: 22, fontWeight: 900 }}>Offseason Workout Manager</div>
-        </div>
-        <button onClick={signOut} style={{ padding: "8px 12px" }}>
-          Sign out
-        </button>
-      </header>
-
-      <nav style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
-        <Link href="/admin" style={linkStyle}>
-          Home
-        </Link>
-    
-      </nav>
-
-      <div style={{ marginTop: 18 }}>{children}</div>
-    </main>
-  );
+export default function AdminLayout({children}:{children:React.ReactNode}){
+ const router=useRouter(),pathname=usePathname(),isTvPage=pathname==='/admin/session/tv'
+ const [ready,setReady]=useState(false),[error,setError]=useState('')
+ useEffect(()=>{
+  let active=true
+  requireAdmin().then(res=>{if(!active)return;if(!res.ok){router.push('/dashboard');return}setReady(true)}).catch(e=>{if(active)setError(e?.message||'Admin check failed')})
+  return()=>{active=false}
+ },[router])
+ if(isTvPage)return <main style={{width:'100vw',height:'100vh',margin:0,padding:0,overflow:'hidden',backgroundColor:'#000',color:'#fff'}}>{ready?children:<div style={{height:'100%',display:'grid',placeItems:'center'}}>{error||'Checking admin access…'}</div>}</main>
+ if(!ready)return <main className="eagle-loading" role="status">{error||'Checking admin access…'}</main>
+ return <EagleShell role="coach">{children}</EagleShell>
 }
-
-const linkStyle: React.CSSProperties = {
-  display: "inline-block",
-  padding: "8px 10px",
-  border: "1px solid #ddd",
-  borderRadius: 10,
-  textDecoration: "none",
-  fontWeight: 700,
-};

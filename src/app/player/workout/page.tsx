@@ -407,7 +407,7 @@ export default function PlayerWorkoutPage() {
   return (
     <div style={pageStyle}>
       <div style={shellStyle}>
-        <div style={headerStyle}>
+        <div className="eagle-legacy-header" style={headerStyle}>
           <div>
             <h1 style={{ marginBottom: 8 }}>My Workout</h1>
 
@@ -419,15 +419,7 @@ export default function PlayerWorkoutPage() {
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <a href="/player/dashboard" style={dashboardLinkStyle}>
-              Dashboard
-            </a>
 
-            <button onClick={handleLogout} style={logoutButtonStyle}>
-              Log Out
-            </button>
-          </div>
         </div>
 
         {message && (
@@ -694,3 +686,4 @@ const logoutButtonStyle: React.CSSProperties = {
   color: '#14233c',
   cursor: 'pointer',
 }
+

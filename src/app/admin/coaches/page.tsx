@@ -229,17 +229,17 @@ export default function CoachesPage() {
   }, [coaches, search])
 
   return (
-    <div style={pageStyle}>
-      <div style={headerStyle}>
+    <div className="eagle-legacy-page" style={pageStyle}>
+      <div className="eagle-legacy-header" style={headerStyle}>
         <div>
           <h1 style={{ margin: '0 0 8px 0' }}>Coaches</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Manage coaching staff and their login accounts.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <a href="/admin" style={navLinkStyle}>Admin Home</a>
+          
           <button
             type="button"
             disabled={loading || creating}
@@ -258,12 +258,12 @@ export default function CoachesPage() {
       </div>
 
       {message && <div role="alert" style={messageStyle}>{message}</div>}
-      {success && <div role="status" style={{ ...messageStyle, color: '#4ade80' }}>{success}</div>}
+      {success && <div role="status" style={{ ...messageStyle, color: '#166534' }}>{success}</div>}
 
       {showCreate && (
         <form onSubmit={createCoach} style={panelStyle}>
           <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>New Coach Account</h2>
-          <p style={{ color: '#a1a1aa', margin: '0 0 16px', fontSize: 14 }}>
+          <p style={{ color: '#536278', margin: '0 0 16px', fontSize: 14 }}>
             Coaches receive full admin access under the current staff permission model.
           </p>
           <div style={formGridStyle}>
@@ -317,7 +317,7 @@ export default function CoachesPage() {
 
       {!loading && filteredCoaches.length === 0 && (
         <div style={panelStyle}>
-          <p style={{ margin: 0, color: '#d4d4d8' }}>No coaches found.</p>
+          <p style={{ margin: 0, color: '#536278' }}>No coaches found.</p>
         </div>
       )}
 
@@ -379,9 +379,9 @@ export default function CoachesPage() {
 
 const pageStyle: React.CSSProperties = {
   padding: 24,
-  backgroundColor: '#000000',
-  minHeight: '100vh',
-  color: '#ffffff',
+  backgroundColor: '#f3f5f8',
+  minHeight: 'auto',
+  color: '#14233c',
 }
 
 const headerStyle: React.CSSProperties = {
@@ -394,26 +394,26 @@ const headerStyle: React.CSSProperties = {
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const messageStyle: React.CSSProperties = {
   marginBottom: 16,
   padding: 12,
   borderRadius: 10,
-  backgroundColor: '#18181b',
-  border: '1px solid #3f3f46',
-  color: '#f87171',
+  backgroundColor: '#ffffff',
+  border: '1px solid #dbe1e9',
+  color: '#991b1b',
 }
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
@@ -421,31 +421,31 @@ const inputStyle: React.CSSProperties = {
   maxWidth: 420,
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
 }
 
 const navLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }
 
 const gridStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
   gap: 14,
 }
 
 const coachCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 14,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'grid',
   gridTemplateColumns: '72px 1fr',
   gap: 14,
@@ -458,16 +458,17 @@ const avatarWrapStyle: React.CSSProperties = {
   height: 72,
   borderRadius: 999,
   overflow: 'hidden',
-  backgroundColor: '#1e293b',
-  border: '1px solid #475569',
+  backgroundColor: '#10233f',
+  border: '1px solid #dbe1e9',
 }
 
 const avatarStyle: React.CSSProperties = {
   width: 72,
   height: 72,
   borderRadius: 999,
-  backgroundColor: '#1e293b',
-  border: '1px solid #475569',
+  backgroundColor: '#10233f',
+  color:'#ffffff',
+  border: '1px solid #dbe1e9',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -476,20 +477,21 @@ const avatarStyle: React.CSSProperties = {
 }
 
 const smallTextStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 14,
 }
 
 const metaLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 12,
   marginBottom: 4,
 }
 
 const primaryButtonStyle: React.CSSProperties = {
   ...navLinkStyle,
-  backgroundColor: '#1d4ed8',
-  border: '1px solid #2563eb',
+  backgroundColor: '#eab83e',
+  color:'#10233f',
+  border: '1px solid #d6a62c',
   fontWeight: 700,
   cursor: 'pointer',
 }
@@ -505,3 +507,4 @@ const formInputStyle: React.CSSProperties = {
   maxWidth: 'none',
   boxSizing: 'border-box',
 }
+

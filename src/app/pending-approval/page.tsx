@@ -13,8 +13,8 @@ export default function PendingApprovalPage() {
   }
 
   return (
-    <div style={pageStyle}>
-      <div style={cardStyle}>
+    <div className="eagle-auth" style={pageStyle}>
+      <div className="eagle-auth-card" style={cardStyle}><div className="eagle-auth-brand"><img src="/logo.png" alt="Valley Christian Eagles"/><strong>EAGLE STRENGTH</strong></div>
         <h1 style={{ marginTop: 0 }}>Pending Approval</h1>
         <p style={{ color: '#d4d4d8', lineHeight: 1.6 }}>
           Your account has been created and is waiting for admin approval.
@@ -31,7 +31,7 @@ export default function PendingApprovalPage() {
 
 const pageStyle: React.CSSProperties = {
   minHeight: '100vh',
-  backgroundColor: '#000000',
+  backgroundColor: '#0c1f3a',
   color: '#ffffff',
   display: 'flex',
   justifyContent: 'center',
@@ -42,8 +42,8 @@ const pageStyle: React.CSSProperties = {
 const cardStyle: React.CSSProperties = {
   width: '100%',
   maxWidth: 500,
-  backgroundColor: '#18181b',
-  border: '1px solid #3f3f46',
+  backgroundColor: '#10233f',
+  border: '1px solid #3b5376',
   borderRadius: 12,
   padding: 24,
 }

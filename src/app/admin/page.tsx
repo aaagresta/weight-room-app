@@ -7,7 +7,7 @@ import { requireAdmin } from '@/lib/admin'
 
 const groups = [
   { title: 'Training operations', subtitle: 'Plan and run your weight room sessions.', items: [
-    ['Start Lift Session','Run the room, timer and attendance.','/admin/session'],
+    ['Start Lift Session','Run the room, timers and rotations.','/admin/session'],
     ['Team Calendar','Plan team events and view the monthly schedule.','/admin/calendar'],
     ['Daily Workout Builder','Create workouts for each team.','/admin/assign-workout'],
     ['Workout Assignments','Manage workout visibility and assignments.','/admin/assignments'],
@@ -19,8 +19,7 @@ const groups = [
     ['Player Maxes','Track training maxes and personal records.','/admin/maxes'],
     ['Max Submissions','Review player-submitted max updates.','/admin/max-submissions'],
     ['Team Leaderboard','View team performance rankings.','/admin/leaderboard'],
-    ['Attendance','Record daily team attendance.','/admin/attendance'],
-    ['Attendance Report','Review participation over time.','/admin/attendance-report'],
+    ['Attendance','Record daily attendance and review participation.','/admin/attendance'],
   ] },
   { title: 'Program administration', subtitle: 'Manage your staff and account access.', items: [
     ['Coaches','View the Valley Christian coaching staff.','/admin/coaches'],
@@ -79,3 +78,4 @@ export default function AdminPage() {
     `}</style>
   </div>
 }
+

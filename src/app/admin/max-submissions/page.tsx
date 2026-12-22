@@ -146,11 +146,11 @@ await awardPrMilestones(submission.athlete_id)
   }, [submissions, players])
 
   return (
-    <div style={pageStyle}>
-      <div style={headerStyle}>
+    <div className="eagle-legacy-page" style={pageStyle}>
+      <div className="eagle-legacy-header" style={headerStyle}>
         <div>
           <h1 style={{ marginBottom: 8 }}>Max Submissions</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Review player-submitted PRs and max updates.
           </p>
         </div>
@@ -170,7 +170,7 @@ await awardPrMilestones(submission.athlete_id)
 
       {!loading && pendingRows.length === 0 && (
         <div style={panelStyle}>
-          <p style={{ color: '#d4d4d8', margin: 0 }}>No pending submissions.</p>
+          <p style={{ color: '#536278', margin: 0 }}>No pending submissions.</p>
         </div>
       )}
 
@@ -180,12 +180,12 @@ await awardPrMilestones(submission.athlete_id)
             <div key={submission.id} style={cardStyle}>
               <div>
                 <div style={{ fontSize: 18, fontWeight: 700 }}>{submission.athleteName}</div>
-                <div style={{ color: '#a1a1aa', marginBottom: 8 }}>{submission.teamLevel}</div>
+                <div style={{ color: '#536278', marginBottom: 8 }}>{submission.teamLevel}</div>
                 <div><strong>{submission.lift_name}</strong> — {submission.submitted_weight} lbs</div>
-                <div style={{ color: '#d4d4d8' }}>
+                <div style={{ color: '#536278' }}>
                   Tested: {submission.tested_on || '—'}
                 </div>
-                <div style={{ color: '#d4d4d8' }}>
+                <div style={{ color: '#536278' }}>
                   Notes: {submission.notes || '—'}
                 </div>
               </div>
@@ -215,9 +215,9 @@ await awardPrMilestones(submission.athlete_id)
 
 const pageStyle: React.CSSProperties = {
   padding: 24,
-  backgroundColor: '#000000',
-  minHeight: '100vh',
-  color: '#ffffff',
+  backgroundColor: '#f3f5f8',
+  minHeight: 'auto',
+  color: '#14233c',
 }
 
 const headerStyle: React.CSSProperties = {
@@ -230,17 +230,17 @@ const headerStyle: React.CSSProperties = {
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const cardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 10,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'flex',
   justifyContent: 'space-between',
   gap: 12,
@@ -269,8 +269,8 @@ const rejectButtonStyle: React.CSSProperties = {
 const navLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }

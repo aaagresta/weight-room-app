@@ -205,8 +205,8 @@ export default function AdminMaxesPage() {
   }, [maxes, players, teamFilter])
 
   return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
-      <div
+    <div className="eagle-legacy-page" style={{ padding: 24, backgroundColor: '#f3f5f8', minHeight: 'auto', color: '#14233c' }}>
+      <div className="eagle-legacy-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -218,7 +218,7 @@ export default function AdminMaxesPage() {
       >
         <div>
           <h1 style={{ marginBottom: 8 }}>Player Maxes</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Track PRs and training maxes for your main lifts.
           </p>
         </div>
@@ -228,9 +228,9 @@ export default function AdminMaxesPage() {
           style={{
             padding: '10px 14px',
             borderRadius: 10,
-            border: '1px solid #52525b',
-            backgroundColor: '#18181b',
-            color: '#ffffff',
+            border: '1px solid #dbe1e9',
+            backgroundColor: '#ffffff',
+            color: '#14233c',
             textDecoration: 'none',
           }}
         >
@@ -241,7 +241,7 @@ export default function AdminMaxesPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
           gap: 12,
           marginBottom: 20,
         }}
@@ -258,7 +258,7 @@ export default function AdminMaxesPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: 12,
               marginBottom: 12,
             }}
@@ -378,7 +378,7 @@ export default function AdminMaxesPage() {
         {loading && <p>Loading maxes...</p>}
 
         {!loading && maxesWithNames.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No maxes saved yet.</p>
+          <p style={{ color: '#536278' }}>No maxes saved yet.</p>
         )}
 
         {!loading && maxesWithNames.length > 0 && (
@@ -387,7 +387,7 @@ export default function AdminMaxesPage() {
               <div key={max.id} style={maxCardStyle}>
                 <div>
                   <div style={{ fontSize: 18, fontWeight: 700 }}>{max.athleteName}</div>
-                  <div style={{ color: '#a1a1aa' }}>{max.teamLevel}</div>
+                  <div style={{ color: '#536278' }}>{max.teamLevel}</div>
                 </div>
 
                 <div>
@@ -442,28 +442,28 @@ function StatCard({ label, value }: { label: string; value: string }) {
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const statCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const statLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 14,
   marginBottom: 8,
 }
 
 const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
+  color: '#14233c',
   fontSize: 24,
   fontWeight: 700,
 }
@@ -471,11 +471,11 @@ const statValueStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const smallLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 12,
   marginBottom: 4,
 }
@@ -484,9 +484,9 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
 }
 
 const buttonStyle: React.CSSProperties = {
@@ -508,12 +508,13 @@ const deleteButtonStyle: React.CSSProperties = {
 }
 
 const maxCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 10,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'grid',
   gridTemplateColumns: '1.2fr 1fr 0.8fr 0.9fr 0.9fr 1fr auto',
   gap: 12,
   alignItems: 'center',
 }
+

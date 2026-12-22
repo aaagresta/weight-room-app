@@ -265,7 +265,7 @@ export default function CoachDetailPage() {
 
   if (loading) {
     return (
-      <div style={pageStyle}>
+      <div className="eagle-legacy-page" style={pageStyle}>
         <p>Loading coach profile...</p>
       </div>
     )
@@ -273,7 +273,7 @@ export default function CoachDetailPage() {
 
   return (
     <div style={pageStyle}>
-      <div style={heroStyle}>
+      <div className="eagle-legacy-header" style={heroStyle}>
         <div style={heroHeaderStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <div style={photoWrapStyle}>
@@ -295,7 +295,7 @@ export default function CoachDetailPage() {
 
             <div>
               <h1 style={{ margin: '0 0 8px 0', fontSize: 34 }}>Coach Profile</h1>
-              <p style={{ color: '#cbd5e1', margin: 0, fontSize: 16 }}>
+              <p style={{ color: '#536278', margin: 0, fontSize: 16 }}>
                 {coach?.full_name || profile?.full_name || 'Unnamed Coach'}
               </p>
             </div>
@@ -350,7 +350,7 @@ export default function CoachDetailPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: 12,
             }}
           >
@@ -405,7 +405,7 @@ export default function CoachDetailPage() {
             />
           </label>
 
-          <span style={{ color: '#94a3b8' }}>
+          <span style={{ color: '#536278' }}>
             Upload a clear coach profile photo.
           </span>
         </div>
@@ -425,20 +425,18 @@ function InfoCard({ label, value }: { label: string; value: string }) {
 
 const pageStyle: React.CSSProperties = {
   padding: 24,
-  background:
-    'linear-gradient(180deg, #020617 0%, #000000 220px, #000000 100%)',
-  minHeight: '100vh',
-  color: '#ffffff',
+  background: '#f3f5f8',
+  minHeight: 'auto',
+  color: '#14233c',
 }
 
 const heroStyle: React.CSSProperties = {
-  border: '1px solid #334155',
+  border: '1px solid #dbe1e9',
   borderRadius: 20,
   padding: 24,
   marginBottom: 20,
-  background:
-    'linear-gradient(135deg, rgba(30,41,59,1) 0%, rgba(15,23,42,1) 45%, rgba(23,37,84,1) 100%)',
-  boxShadow: '0 18px 40px rgba(0,0,0,0.35)',
+  background: '#e9eff8',
+  boxShadow: '0 4px 14px rgba(16,35,63,0.07)',
 }
 
 const heroHeaderStyle: React.CSSProperties = {
@@ -451,7 +449,7 @@ const heroHeaderStyle: React.CSSProperties = {
 }
 
 const heroSubStyle: React.CSSProperties = {
-  color: '#94a3b8',
+  color: '#dce4ef',
   fontSize: 15,
 }
 
@@ -459,8 +457,8 @@ const photoWrapStyle: React.CSSProperties = {
   width: 96,
   height: 96,
   borderRadius: 999,
-  backgroundColor: 'rgba(15,23,42,0.9)',
-  border: '1px solid #475569',
+  backgroundColor: '#10233f',
+  border: '1px solid #dbe1e9',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -476,32 +474,32 @@ const photoFallbackStyle: React.CSSProperties = {
   fontSize: 36,
   fontWeight: 800,
   color: '#ffffff',
-  backgroundColor: '#1e293b',
+  backgroundColor: '#10233f',
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 16,
   padding: 18,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const messageStyle: React.CSSProperties = {
   marginBottom: 16,
   padding: 12,
   borderRadius: 10,
-  backgroundColor: '#18181b',
-  border: '1px solid #3f3f46',
-  color: '#f87171',
+  backgroundColor: '#ffffff',
+  border: '1px solid #dbe1e9',
+  color: '#991b1b',
 }
 
 const navLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 12,
-  border: '1px solid #475569',
-  backgroundColor: 'rgba(15,23,42,0.85)',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }
 
@@ -516,19 +514,19 @@ const panelHeaderRowStyle: React.CSSProperties = {
 
 const infoGridStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
   gap: 12,
 }
 
 const infoCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
 }
 
 const infoLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
+  color: '#536278',
   fontSize: 12,
   marginBottom: 6,
 }
@@ -541,16 +539,16 @@ const infoValueStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
 }
 
 const uploadLabelStyle: React.CSSProperties = {
@@ -588,9 +586,9 @@ const saveButtonStyle: React.CSSProperties = {
 const cancelButtonStyle: React.CSSProperties = {
   padding: '8px 12px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
   cursor: 'pointer',
   fontSize: 13,
   fontWeight: 700,

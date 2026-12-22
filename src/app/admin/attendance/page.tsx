@@ -1,478 +1,119 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../../lib/supabase'
+import React,{useEffect,useMemo,useState} from 'react'
+import {supabase} from '@/lib/supabase'
+import {ATTENDANCE_STATUSES,attendanceLabels,attendanceDate,statusMap,attendanceChanges,attendanceCounts,filterAttendanceAthletes,buildAttendanceReport,type AttendanceStatus,type AttendanceRecord,type AttendanceAthlete} from '@/lib/attendance'
+import {loadAttendanceRecords,ATTENDANCE_PAGE_SIZE} from '@/lib/attendance-data'
+import './attendance.css'
 
-type Athlete = {
-  id: string
-  first_name: string
-  last_name: string
-  grad_year: number | null
-  positions: string[] | null
-  team_level: string | null
+const PAGE_SIZE=ATTENDANCE_PAGE_SIZE
+
+function StatusBadge({status}:{status?:AttendanceStatus}){
+ return <span className={'at-badge '+(status?.toLowerCase()||'unmarked')}>{status?attendanceLabels[status]:'Unmarked'}</span>
+}
+function Stat({label,value,tone}:{label:string;value:React.ReactNode;tone?:string}){
+ return <div className={'at-stat '+(tone||'')}><span>{label}</span><strong>{value}</strong></div>
 }
 
-type AttendanceLog = {
-  id?: string
-  athlete_id: string
-  attendance_date: string
-  status: 'PRESENT' | 'ABSENT' | 'LATE'
-}
-
-export default function AttendancePage() {
-  const today = new Date().toISOString().split('T')[0]
-
-  const [players, setPlayers] = useState<Athlete[]>([])
-  const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>([])
-  const [selectedDate, setSelectedDate] = useState(today)
-  const [teamFilter, setTeamFilter] = useState('All')
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
-
-  useEffect(() => {
-    loadData(selectedDate)
-  }, [selectedDate])
-
-  async function loadData(date: string) {
-    setLoading(true)
-    setMessage('')
-
-    const [playersResult, attendanceResult] = await Promise.all([
-      supabase
-        .from('athletes')
-        .select('id, first_name, last_name, grad_year, positions, team_level')
-        .order('last_name', { ascending: true }),
-
-      supabase
-        .from('player_attendance_logs')
-        .select('id, athlete_id, attendance_date, status')
-        .eq('attendance_date', date),
-    ])
-
-    if (playersResult.error) {
-      console.error(playersResult.error)
-      setMessage(`Error loading players: ${playersResult.error.message}`)
-      setPlayers([])
-    } else {
-      setPlayers(playersResult.data || [])
+export default function AttendancePage(){
+ const [view,setView]=useState<'daily'|'history'>('daily')
+ const [date,setDate]=useState(attendanceDate),[loadedDate,setLoadedDate]=useState('')
+ const [team,setTeam]=useState('All'),[search,setSearch]=useState('')
+ const [athletes,setAthletes]=useState<AttendanceAthlete[]>([])
+ const [saved,setSaved]=useState<Record<string,AttendanceStatus>>({}),[draft,setDraft]=useState<Record<string,AttendanceStatus>>({})
+ const [rosterBusy,setRosterBusy]=useState(true),[dailyBusy,setDailyBusy]=useState(true),[saving,setSaving]=useState(false)
+ const [rosterError,setRosterError]=useState(''),[dailyError,setDailyError]=useState(''),[message,setMessage]=useState('')
+ const [refresh,setRefresh]=useState(0)
+ const [from,setFrom]=useState(''),[to,setTo]=useState('')
+ const [history,setHistory]=useState<AttendanceRecord[]>([]),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('')
+ const [sort,setSort]=useState<'name'|'rate'>('name')
+ const changes=useMemo(()=>attendanceChanges(date,saved,draft),[date,saved,draft])
+ const dirty=changes.length>0
+ const invalidRange=!!from&&!!to&&from>to
+ useEffect(()=>{if(new URLSearchParams(window.location.search).get('view')==='history')setView('history')},[])
+ useEffect(()=>{
+  let live=true;setRosterBusy(true);setRosterError('')
+  async function load(){
+   try{
+    const result:AttendanceAthlete[]=[]
+    for(let offset=0;;offset+=PAGE_SIZE){
+     const {data,error}=await supabase.from('athletes').select('id,first_name,last_name,team_level').order('last_name').order('first_name').order('id').range(offset,offset+PAGE_SIZE-1)
+     if(error)throw new Error(error.message)
+     const rows=(data||[]) as AttendanceAthlete[];result.push(...rows)
+     if(rows.length<PAGE_SIZE)break
     }
-
-    if (attendanceResult.error) {
-      console.error(attendanceResult.error)
-      setMessage(`Error loading attendance: ${attendanceResult.error.message}`)
-      setAttendanceLogs([])
-    } else {
-      setAttendanceLogs((attendanceResult.data as AttendanceLog[]) || [])
-    }
-
-    setLoading(false)
+    if(live)setAthletes(result)
+   }catch(e){if(live)setRosterError(e instanceof Error?e.message:String(e))}
+   finally{if(live)setRosterBusy(false)}
   }
-
-  function getPlayerStatus(playerId: string): 'PRESENT' | 'ABSENT' | 'LATE' | '' {
-    const record = attendanceLogs.find((log) => log.athlete_id === playerId)
-    return record?.status || ''
-  }
-
-  function setPlayerStatus(playerId: string, status: 'PRESENT' | 'ABSENT' | 'LATE') {
-    setAttendanceLogs((prev) => {
-      const existing = prev.find((log) => log.athlete_id === playerId)
-
-      if (existing) {
-        return prev.map((log) =>
-          log.athlete_id === playerId ? { ...log, status } : log
-        )
-      }
-
-      return [
-        ...prev,
-        {
-          athlete_id: playerId,
-          attendance_date: selectedDate,
-          status,
-        },
-      ]
-    })
-  }
-
-  async function saveAttendance() {
-    setSaving(true)
-    setMessage('')
-
-    if (attendanceLogs.length === 0) {
-      setMessage('No attendance records to save.')
-      setSaving(false)
-      return
-    }
-
-    const payload = attendanceLogs.map((log) => ({
-      athlete_id: log.athlete_id,
-      attendance_date: selectedDate,
-      status: log.status,
-    }))
-
-    const { error } = await supabase.from('player_attendance_logs').upsert(payload, {
-      onConflict: 'athlete_id,attendance_date',
-    })
-
-    if (error) {
-      console.error(error)
-      setMessage(`Error saving attendance: ${error.message}`)
-    } else {
-      setMessage('Attendance saved successfully.')
-      await loadData(selectedDate)
-    }
-
-    setSaving(false)
-  }
-
-  function markAllVisible(status: 'PRESENT' | 'ABSENT' | 'LATE') {
-    const updatedLogs: AttendanceLog[] = filteredPlayers.map((player) => ({
-      athlete_id: player.id,
-      attendance_date: selectedDate,
-      status,
-    }))
-
-    setAttendanceLogs((prev) => {
-      const otherLogs = prev.filter(
-        (log) => !filteredPlayers.some((player) => player.id === log.athlete_id)
-      )
-      return [...otherLogs, ...updatedLogs]
-    })
-  }
-
-  const filteredPlayers = useMemo(() => {
-    return players.filter((player) => {
-      if (teamFilter === 'All') return true
-      return (player.team_level || '').toLowerCase() === teamFilter.toLowerCase()
-    })
-  }, [players, teamFilter])
-
-  const teamOptions = Array.from(
-    new Set(
-      players
-        .map((p) => (p.team_level ?? '').trim())
-        .filter((value) => value !== '')
-    )
-  )
-
-  const summary = useMemo(() => {
-    const visibleIds = new Set(filteredPlayers.map((p) => p.id))
-    const visibleLogs = attendanceLogs.filter((log) => visibleIds.has(log.athlete_id))
-
-    const present = visibleLogs.filter((l) => l.status === 'PRESENT').length
-    const absent = visibleLogs.filter((l) => l.status === 'ABSENT').length
-    const late = visibleLogs.filter((l) => l.status === 'LATE').length
-    const marked = visibleLogs.length
-    const total = filteredPlayers.length
-
-    return { present, absent, late, marked, total }
-  }, [filteredPlayers, attendanceLogs])
-
-  return (
-    <div style={{ padding: 24, backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff' }}>
-      <h1 style={{ marginBottom: 8 }}>Attendance</h1>
-      <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
-        Mark and track attendance for your team by date.
-      </p>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
-        <div style={statCardStyle}>
-          <div style={statLabelStyle}>Players Shown</div>
-          <div style={statValueStyle}>{summary.total}</div>
-        </div>
-
-        <div style={statCardStyle}>
-          <div style={statLabelStyle}>Marked</div>
-          <div style={statValueStyle}>{summary.marked}</div>
-        </div>
-
-        <div style={statCardStyle}>
-          <div style={statLabelStyle}>Present</div>
-          <div style={statValueStyle}>{summary.present}</div>
-        </div>
-
-        <div style={statCardStyle}>
-          <div style={statLabelStyle}>Late</div>
-          <div style={statValueStyle}>{summary.late}</div>
-        </div>
-
-        <div style={statCardStyle}>
-          <div style={statLabelStyle}>Absent</div>
-          <div style={statValueStyle}>{summary.absent}</div>
-        </div>
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Attendance Controls</h2>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: 12,
-            marginBottom: 12,
-          }}
-        >
-          <div>
-            <label style={labelStyle}>Date</label>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              style={inputStyle}
-            />
-          </div>
-
-          <div>
-            <label style={labelStyle}>Team Filter</label>
-            <select
-              value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value)}
-              style={inputStyle}
-            >
-              <option value="All">All Teams</option>
-              {teamOptions.map((team) => (
-                <option key={team} value={team}>
-                  {team}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-          <button onClick={() => markAllVisible('PRESENT')} style={presentButton}>
-            Mark All Visible Present
-          </button>
-
-          <button onClick={() => markAllVisible('LATE')} style={lateButton}>
-            Mark All Visible Late
-          </button>
-
-          <button onClick={() => markAllVisible('ABSENT')} style={absentButton}>
-            Mark All Visible Absent
-          </button>
-
-          <button onClick={saveAttendance} disabled={saving} style={buttonStyle}>
-            {saving ? 'Saving...' : 'Save Attendance'}
-          </button>
-        </div>
-
-        {message && (
-          <p style={{ color: message.startsWith('Error') ? '#f87171' : '#4ade80' }}>
-            {message}
-          </p>
-        )}
-      </div>
-
-      <div style={panelStyle}>
-        <h2 style={{ marginTop: 0 }}>Team Roster</h2>
-
-        {loading && <p>Loading attendance...</p>}
-
-        {!loading && filteredPlayers.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No players found for this team filter.</p>
-        )}
-
-        {!loading && filteredPlayers.length > 0 && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {filteredPlayers.map((player) => {
-              const status = getPlayerStatus(player.id)
-
-              return (
-                <div key={player.id} style={playerRowStyle}>
-                  <div>
-                    <div style={{ fontWeight: 700 }}>
-                      {player.first_name} {player.last_name}
-                    </div>
-                    <div style={{ color: '#a1a1aa', fontSize: 14 }}>
-                      {player.team_level || 'No team'} • Grade {player.grad_year ?? '-'}
-                    </div>
-                  </div>
-
-                  <div style={{ color: '#d4d4d8' }}>
-                    {player.positions?.length ? player.positions.join(', ') : '—'}
-                  </div>
-
-                  <div>
-                    <span style={getStatusBadgeStyle(status)}>
-                      {status || 'Not Marked'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => setPlayerStatus(player.id, 'PRESENT')}
-                      style={presentButton}
-                    >
-                      Present
-                    </button>
-
-                    <button
-                      onClick={() => setPlayerStatus(player.id, 'LATE')}
-                      style={lateButton}
-                    >
-                      Late
-                    </button>
-
-                    <button
-                      onClick={() => setPlayerStatus(player.id, 'ABSENT')}
-                      style={absentButton}
-                    >
-                      Absent
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function getStatusBadgeStyle(status: string): React.CSSProperties {
-  if (status === 'PRESENT') {
-    return {
-      backgroundColor: '#166534',
-      color: '#ffffff',
-      padding: '8px 12px',
-      borderRadius: 999,
-      fontSize: 12,
-      fontWeight: 700,
-      display: 'inline-block',
-    }
-  }
-
-  if (status === 'LATE') {
-    return {
-      backgroundColor: '#a16207',
-      color: '#ffffff',
-      padding: '8px 12px',
-      borderRadius: 999,
-      fontSize: 12,
-      fontWeight: 700,
-      display: 'inline-block',
-    }
-  }
-
-  if (status === 'ABSENT') {
-    return {
-      backgroundColor: '#991b1b',
-      color: '#ffffff',
-      padding: '8px 12px',
-      borderRadius: 999,
-      fontSize: 12,
-      fontWeight: 700,
-      display: 'inline-block',
-    }
-  }
-
-  return {
-    backgroundColor: '#3f3f46',
-    color: '#ffffff',
-    padding: '8px 12px',
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 700,
-    display: 'inline-block',
-  }
-}
-
-const statCardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 12,
-  padding: 16,
-  backgroundColor: '#18181b',
-}
-
-const statLabelStyle: React.CSSProperties = {
-  color: '#a1a1aa',
-  fontSize: 14,
-  marginBottom: 8,
-}
-
-const statValueStyle: React.CSSProperties = {
-  color: '#ffffff',
-  fontSize: 28,
-  fontWeight: 700,
-}
-
-const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
-  borderRadius: 12,
-  padding: 16,
-  marginBottom: 20,
-  backgroundColor: '#18181b',
-}
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  marginBottom: 6,
-  color: '#d4d4d8',
-}
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: 12,
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-}
-
-const playerRowStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
-  borderRadius: 10,
-  padding: 16,
-  backgroundColor: '#27272a',
-  display: 'grid',
-  gridTemplateColumns: '1.5fr 1fr 0.8fr 1.8fr',
-  gap: 12,
-  alignItems: 'center',
-}
-
-const buttonStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const presentButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #166534',
-  backgroundColor: '#166534',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const lateButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #a16207',
-  backgroundColor: '#a16207',
-  color: '#ffffff',
-  cursor: 'pointer',
-}
-
-const absentButton: React.CSSProperties = {
-  padding: '10px 14px',
-  borderRadius: 10,
-  border: '1px solid #991b1b',
-  backgroundColor: '#991b1b',
-  color: '#ffffff',
-  cursor: 'pointer',
+  void load();return()=>{live=false}
+ },[refresh])
+ useEffect(()=>{
+  let live=true;setLoadedDate('');setDailyBusy(true);setDailyError('');setSaved({});setDraft({})
+  loadAttendanceRecords(date,date).then(rows=>{if(live){const map=statusMap(rows);setSaved(map);setDraft(map);setLoadedDate(date)}}).catch(e=>{if(live)setDailyError(e.message)}).finally(()=>{if(live)setDailyBusy(false)})
+  return()=>{live=false}
+ },[date,refresh])
+ useEffect(()=>{
+  if(view!=='history'||invalidRange){setHistoryBusy(false);return}
+  let live=true;setHistoryBusy(true);setHistoryError('');setHistory([])
+  loadAttendanceRecords(from,to).then(rows=>{if(live)setHistory(rows)}).catch(e=>{if(live)setHistoryError(e.message)}).finally(()=>{if(live)setHistoryBusy(false)})
+  return()=>{live=false}
+ },[view,from,to,invalidRange,refresh,saved])
+ useEffect(()=>{
+  function prevent(e:BeforeUnloadEvent){if(dirty){e.preventDefault();e.returnValue=''}}
+  window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent)
+ },[dirty])
+ const teams=useMemo(()=>Array.from(new Set(athletes.map(a=>(a.team_level||'').trim()).filter(Boolean))).sort(),[athletes])
+ const visible=useMemo(()=>filterAttendanceAthletes(athletes,team,search),[athletes,team,search])
+ const daily=useMemo(()=>attendanceCounts(visible.flatMap(a=>draft[a.id]?[draft[a.id]]:[])),[visible,draft])
+ const report=useMemo(()=>filterAttendanceAthletes(buildAttendanceReport(athletes,history),team,search).sort((a,b)=>sort==='rate'?(b.rate??-1)-(a.rate??-1)||a.last_name.localeCompare(b.last_name):a.last_name.localeCompare(b.last_name)||a.first_name.localeCompare(b.first_name)),[athletes,history,team,search,sort])
+ const reportTotals=useMemo(()=>attendanceCounts(report.flatMap(a=>a.records.map(r=>r.status))),[report])
+ const locked=loadedDate!==date||rosterBusy||dailyBusy||saving||!!rosterError||!!dailyError
+ function changeDate(next:string){if(!next||next===date)return;if(dirty&&!window.confirm('Discard unsaved attendance changes for this date?'))return;setDate(next);setMessage('')}
+ function reload(){if(dirty&&!window.confirm('Discard unsaved attendance changes and refresh?'))return;setMessage('');setRefresh(n=>n+1)}
+ function mark(id:string,status:AttendanceStatus){setDraft(prev=>({...prev,[id]:status}));setMessage('')}
+ function markVisible(status:AttendanceStatus){
+  if(!visible.length||locked)return
+  if(!window.confirm('Mark '+visible.length+' visible athletes as '+attendanceLabels[status].toLowerCase()+'?'))return
+  setDraft(prev=>({...prev,...Object.fromEntries(visible.map(a=>[a.id,status]))}));setMessage('')
+ }
+ async function save(){
+  if(locked||!dirty)return
+  setSaving(true);setMessage('')
+  try{
+   const payload=changes
+   const {error}=await supabase.from('player_attendance_logs').upsert(payload,{onConflict:'athlete_id,attendance_date'})
+   if(error)throw new Error(error.message)
+   setSaved(prev=>({...prev,...statusMap(payload)}))
+   setMessage('Saved attendance for '+payload.length+' athlete'+(payload.length===1?'':'s')+'.')
+  }catch(e){setMessage('Could not save: '+(e instanceof Error?e.message:String(e)))}
+  finally{setSaving(false)}
+ }
+ return <main className="at-page" data-attendance-unsaved={dirty?"true":"false"} data-attendance-saving={saving?"true":"false"}>
+  <header className="at-hero"><div><h1>Attendance</h1><p>Record each lift session and review participation over time.</p></div><button className="at-secondary" disabled={saving||rosterBusy||dailyBusy||(view==='history'&&historyBusy)} onClick={reload}>Refresh data</button></header>
+  <nav className="at-tabs" aria-label="Attendance views"><button aria-pressed={view==='daily'} onClick={()=>setView('daily')}>Daily check-in {dirty&&<span className="at-dot" aria-label="Unsaved changes"/>}</button><button aria-pressed={view==='history'} onClick={()=>setView('history')}>History &amp; reports</button></nav>
+  <section className="at-panel at-filter">
+   {view==='daily'?<label>Attendance date<input type="date" value={date} disabled={saving} onChange={e=>changeDate(e.target.value)}/></label>:<><label>From (optional)<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Through (optional)<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></>}
+   <label>Team<select value={team} onChange={e=>setTeam(e.target.value)}><option value="All">All teams</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>
+   <label className="at-search">Find athlete<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="First or last name"/></label>
+   <button onClick={()=>{setTeam('All');setSearch('');if(view==='history'){setFrom('');setTo('')}}}>Reset filters</button>
+  </section>
+  {!!rosterError&&<div className="at-error" role="alert">Roster could not load: {rosterError}</div>}
+  {view==='daily'?<>
+   <div className="at-stats"><Stat label="Players shown" value={visible.length}/><Stat label="Present" value={daily.present} tone="present"/><Stat label="Late" value={daily.late} tone="late"/><Stat label="Absent" value={daily.absent} tone="absent"/><Stat label="Unmarked" value={Math.max(0,visible.length-daily.total)}/></div>
+   <section className="at-panel"><div className="at-heading"><div><h2>Daily roster</h2><p>{daily.total} of {visible.length} visible athletes marked</p></div><div className="at-actions">{ATTENDANCE_STATUSES.map(s=><button key={s} disabled={locked||!visible.length} onClick={()=>markVisible(s)}>All {attendanceLabels[s].toLowerCase()}</button>)}</div></div>
+   {dailyError&&<p role="alert" className="at-error">Attendance could not load: {dailyError}</p>}
+   {rosterBusy||dailyBusy?<p role="status">Loading roster…</p>:!visible.length?<p>No athletes match the filters.</p>:<div className="at-roster">{visible.map(a=><div key={a.id} className="at-athlete"><div className="at-name"><strong>{a.first_name} {a.last_name}</strong><small>{a.team_level||'No team assigned'}</small></div><StatusBadge status={draft[a.id]}/><div role="group" aria-label={'Attendance for '+a.first_name+' '+a.last_name} className="at-status-buttons">{ATTENDANCE_STATUSES.map(status=><button type="button" key={status} className={status.toLowerCase()} aria-pressed={draft[a.id]===status} disabled={locked} onClick={()=>mark(a.id,status)}>{attendanceLabels[status]}</button>)}</div></div>)}</div>}
+   </section>
+   <div className="at-save-bar"><div><strong>{dailyError||rosterError?'Attendance unavailable':dailyBusy||rosterBusy?'Loading attendance…':dirty?changes.length+' unsaved change'+(changes.length===1?'':'s'):'All changes saved'}</strong><p role="status">{message||'Unmarked athletes are not counted as absent.'}</p></div><div className="at-actions"><button disabled={!dirty||saving} onClick={()=>{setDraft(saved);setMessage('Changes discarded.')}}>Discard changes</button><button className="at-primary" disabled={locked||!dirty} onClick={()=>void save()}>{saving?'Saving…':'Save attendance'}</button></div></div>
+  </>:<>
+   {dirty&&<p className="at-note" role="status">Daily check-in has unsaved changes. Reports reflect saved records only.</p>}
+   {invalidRange?<p className="at-error" role="alert">The start date must be before or equal to the end date.</p>:historyBusy||rosterBusy?<p role="status">Loading attendance history…</p>:historyError?<p role="alert" className="at-error">Could not load history: {historyError}</p>:!rosterError&&<>
+    <div className="at-stats"><Stat label="Logged attendance" value={reportTotals.total}/><Stat label="Present" value={reportTotals.present} tone="present"/><Stat label="Late" value={reportTotals.late} tone="late"/><Stat label="Absent" value={reportTotals.absent} tone="absent"/><Stat label="Attendance rate" value={reportTotals.rate===null?'—':reportTotals.rate+'%'}/></div>
+    <section className="at-panel"><div className="at-heading"><div><h2>Athlete attendance</h2><p>Present and late count as attended; unmarked dates are excluded. Select an athlete to see daily records.</p></div><label>Sort by<select value={sort} onChange={e=>setSort(e.target.value as 'name'|'rate')}><option value="name">Last name</option><option value="rate">Attendance rate</option></select></label></div>
+    {report.length===0?<p>No athletes match the filters.</p>:<div className="at-report">{report.map(a=><details key={a.id}><summary><div className="at-name"><strong>{a.first_name} {a.last_name}</strong><small>{a.team_level||'No team assigned'}</small></div><div className="at-report-stats"><span>Present <b>{a.present}</b></span><span>Late <b>{a.late}</b></span><span>Absent <b>{a.absent}</b></span><span>Records <b>{a.total}</b></span><span className="at-rate">Rate <b>{a.rate===null?'—':a.rate+'%'}</b></span></div></summary>{a.records.length?<div className="at-records">{a.records.map((r,i)=><div key={r.id||r.attendance_date+i}><time>{r.attendance_date}</time><StatusBadge status={r.status}/><button disabled={saving} onClick={()=>{if(dirty&&!window.confirm('Discard unsaved daily attendance changes?'))return;if(dirty)setDraft(saved);setDate(r.attendance_date);setView('daily');setSearch(a.first_name+' '+a.last_name);setMessage('')}}>Edit date</button></div>)}</div>:<p className="at-note">No attendance records in this date range.</p>}</details>)}</div>}
+    </section>
+   </>}
+  </>}
+ </main>
 }

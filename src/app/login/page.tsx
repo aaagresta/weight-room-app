@@ -116,17 +116,17 @@ if (profile.role === 'athlete' || profile.role === 'player') {
   }
 
   return (
-    <div style={pageStyle}>
+    <div className="eagle-auth" style={pageStyle}>
       <div style={overlayStyle} />
 
-      <div style={cardStyle}>
+      <div className="eagle-auth-card" style={cardStyle}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div style={logoWrapStyle}>
             <Image
               src="/EAGLE WING LOGO.png"
               alt="Valley Christian Logo"
-              width={400}
-              height={400}
+              width={124}
+              height={124}
               priority
               style={{ objectFit: 'contain' }}
             />
@@ -134,8 +134,7 @@ if (profile.role === 'athlete' || profile.role === 'player') {
 
           <h1 style={titleStyle}>EAGLE STRENGTH</h1>
           <p style={subtitleStyle}>
-            Valley Christian Strength and Conditioning portal.
-            Log in to access your stength and conditioning path. 
+            Valley Christian Strength &amp; Conditioning 
           </p>
         </div>
 
@@ -207,7 +206,7 @@ const overlayStyle: React.CSSProperties = {
 const cardStyle: React.CSSProperties = {
   width: '100%',
   maxWidth: 460,
-  backgroundColor: 'rgba(24, 24, 27, 0.94)',
+  backgroundColor: '#10233f',
   border: '1px solid #334155',
   borderRadius: 20,
   padding: 28,
@@ -253,16 +252,16 @@ const inputStyle: React.CSSProperties = {
   border: '1px solid #475569',
   backgroundColor: '#0f172a',
   color: '#ffffff',
-  outline: 'none',
+  
 }
 
 const buttonStyle: React.CSSProperties = {
   width: '100%',
   padding: '13px 16px',
   borderRadius: 12,
-  border: '1px solid #1d4ed8',
-  backgroundColor: '#1d4ed8',
-  color: '#ffffff',
+  border: '1px solid #d0a031',
+  backgroundColor: '#eab83e',
+  color: '#10233f',
   cursor: 'pointer',
   fontWeight: 700,
 }

@@ -101,26 +101,26 @@ export default function PlayerSignupPage() {
   }
 
   return (
-    <div
+    <div className="eagle-auth"
       style={{
         minHeight: '100vh',
-        backgroundColor: '#000000',
+        backgroundColor: '#0c1f3a',
         color: '#ffffff',
         padding: 24,
       }}
     >
-      <div
+      <div className="eagle-auth-card"
         style={{
           maxWidth: 520,
           margin: '0 auto',
-          backgroundColor: '#18181b',
-          border: '1px solid #3f3f46',
+          backgroundColor: '#10233f',
+          border: '1px solid #3b5376',
           borderRadius: 12,
           padding: 24,
         }}
       >
-        <h1 style={{ marginTop: 0 }}>Player Sign Up</h1>
-        <p style={{ color: '#a1a1aa', marginBottom: 20 }}>
+        <div className="eagle-auth-brand"><img src="/logo.png" alt="Valley Christian Eagles"/><strong>EAGLE STRENGTH</strong></div><h1 style={{ marginTop: 0 }}>Player Sign Up</h1>
+        <p style={{ color: '#cbd5e1', marginBottom: 20 }}>
           Choose your name from the roster and create your account.
         </p>
 
@@ -193,16 +193,16 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
+  border: '1px solid #50698b',
+  backgroundColor: '#1c365b',
   color: '#ffffff',
 }
 
 const buttonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
-  border: '1px solid #166534',
-  backgroundColor: '#166534',
-  color: '#ffffff',
+  border: '1px solid #d0a031',
+  backgroundColor: '#eab83e',
+  color: '#10233f',
   cursor: 'pointer',
 }

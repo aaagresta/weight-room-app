@@ -198,11 +198,11 @@ export default function WorkoutAssignmentsPage() {
   }, [assignments, workouts, players])
 
   return (
-    <div style={pageStyle}>
-      <div style={headerStyle}>
+    <div className="eagle-legacy-page" style={pageStyle}>
+      <div className="eagle-legacy-header" style={headerStyle}>
         <div>
           <h1 style={{ marginBottom: 8 }}>Workout Assignments</h1>
-          <p style={{ color: '#a1a1aa', margin: 0 }}>
+          <p style={{ color: '#536278', margin: 0 }}>
             Choose which saved workouts players can actually see.
           </p>
         </div>
@@ -320,7 +320,7 @@ export default function WorkoutAssignmentsPage() {
         {loading && <p>Loading...</p>}
 
         {!loading && assignmentRows.length === 0 && (
-          <p style={{ color: '#d4d4d8' }}>No assignments yet.</p>
+          <p style={{ color: '#536278' }}>No assignments yet.</p>
         )}
 
         {!loading && assignmentRows.length > 0 && (
@@ -329,7 +329,7 @@ export default function WorkoutAssignmentsPage() {
               <div key={assignment.id} style={cardStyle}>
                 <div>
                   <div style={{ fontSize: 18, fontWeight: 700 }}>{assignment.workoutTitle}</div>
-                  <div style={{ color: '#a1a1aa' }}>
+                  <div style={{ color: '#536278' }}>
                     {assignment.assigned_date}
                     {assignment.team_level ? ` • Team: ${assignment.team_level}` : ''}
                     {assignment.athleteName ? ` • Player: ${assignment.athleteName}` : ''}
@@ -362,9 +362,9 @@ export default function WorkoutAssignmentsPage() {
 
 const pageStyle: React.CSSProperties = {
   padding: 24,
-  backgroundColor: '#000000',
-  minHeight: '100vh',
-  color: '#ffffff',
+  backgroundColor: '#f3f5f8',
+  minHeight: 'auto',
+  color: '#14233c',
 }
 
 const headerStyle: React.CSSProperties = {
@@ -377,25 +377,25 @@ const headerStyle: React.CSSProperties = {
 }
 
 const panelStyle: React.CSSProperties = {
-  border: '1px solid #3f3f46',
+  border: '1px solid #dbe1e9',
   borderRadius: 12,
   padding: 16,
   marginBottom: 20,
-  backgroundColor: '#18181b',
+  backgroundColor: '#ffffff',
 }
 
 const gridStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
   gap: 12,
   marginBottom: 12,
 }
 
 const cardStyle: React.CSSProperties = {
-  border: '1px solid #52525b',
+  border: '1px solid #dbe1e9',
   borderRadius: 10,
   padding: 16,
-  backgroundColor: '#27272a',
+  backgroundColor: '#f8fafc',
   display: 'flex',
   justifyContent: 'space-between',
   gap: 12,
@@ -406,24 +406,24 @@ const cardStyle: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: 'block',
   marginBottom: 6,
-  color: '#d4d4d8',
+  color: '#536278',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: 12,
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
 }
 
 const buttonStyle: React.CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#27272a',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#f8fafc',
+  color: '#14233c',
   cursor: 'pointer',
 }
 
@@ -439,8 +439,8 @@ const deleteButtonStyle: React.CSSProperties = {
 const navLinkStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
-  border: '1px solid #52525b',
-  backgroundColor: '#18181b',
-  color: '#ffffff',
+  border: '1px solid #dbe1e9',
+  backgroundColor: '#ffffff',
+  color: '#14233c',
   textDecoration: 'none',
 }

@@ -192,7 +192,7 @@ export function stationFor(step:Step, block:Block, athletePosition:number, upcom
 }
 export function loadKey(athleteId:string,s:Station){return athleteId+'|'+s.exercise.index+'|'+s.set.setNumber}
 export function normalizedLift(name:string){return name.trim().toLowerCase()}
-export function targetLoad(session:SessionData, athlete:Athlete, station:Station): {weight:number|null; text:string} {
+export function targetLoad(session:Pick<SessionData,'maxes'|'loads'>, athlete:Athlete, station:Station): {weight:number|null; text:string} {
   if(!isWeight(station.exercise))return {weight:null,text:station.set.targetReps+' '+unit(station.exercise)}
   const override=session.loads[loadKey(athlete.id,station)]
   if(Number.isFinite(override)&&override>=0)return {weight:override,text:override+' lb'}
@@ -205,4 +205,5 @@ export function targetLoad(session:SessionData, athlete:Athlete, station:Station
 }
 export function clockText(ms:number){const n=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
 export function firstStep(timeline:Step[],block:number){return timeline.findIndex(s=>s.block===block&&s.phase==='work')}
+
 

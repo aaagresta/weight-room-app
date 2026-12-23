@@ -227,3 +227,10 @@
 .es-finished-banner{justify-content:flex-start}
 @media(max-width:750px){.es-simple-console .es-panel{padding:12px}.es-active-grid{grid-template-columns:1fr}.es-simple-console .es-session-workout-fields{grid-template-columns:1fr 1fr}.es-session-workout-fields>label:last-child{grid-column:1/-1}.es-selected-groups{flex-direction:column}.es-selected-groups>aside,.es-selected-groups>.es-group-grid{width:100%}.es-roster-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,142px),1fr));max-height:330px}.es-session-footer{position:static}.es-coach .es-prepare{width:100%}}
 @media(max-width:400px){.es-simple-console .es-session-workout-fields{grid-template-columns:1fr}.es-group-generation>label:nth-child(2){min-width:100%}.es-roster-tools .es-actions{margin-top:3px}.es-roster-cards{grid-template-columns:1fr 1fr}.es-coach label.es-roster-card{padding:6px;gap:6px}.es-roster-card strong{font-size:12px}}
+
+/* Late arrivals are a small, independent action on the running-room console. */
+.es-late-arrival summary strong{color:#164b99}
+.es-late-arrival .es-late-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.es-late-arrival .es-late-fields label{min-width:0}
+.es-late-arrival p{margin:10px 0}
+@media(max-width:560px){.es-late-arrival .es-late-fields{grid-template-columns:1fr}}

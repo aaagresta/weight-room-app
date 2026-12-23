@@ -27,7 +27,7 @@ export default function LiveTrainingConsole(){
  const [announceDelay,setAnnounceDelay]=useState(DEFAULT_ANNOUNCEMENT_SECONDS)
  const [plateConfig,setPlateConfig]=useState<PlateConfig>(defaultPlateConfig)
  const [rosterLoading,setRosterLoading]=useState(true),[workoutLoading,setWorkoutLoading]=useState(true)
- const [editingSetup,setEditingSetup]=useState(false)
+ const [editingSetup,setEditingSetup]=useState(false),[manualGrouping,setManualGrouping]=useState(false)
  const hydrated=useRef<string|null>(null),lock=useRef(false)
  const roomKey=trainingRoomLifecycleKey(lastRoom)
  const showSetup=!session||editingSetup
@@ -67,7 +67,7 @@ export default function LiveTrainingConsole(){
   setDate(room.workout.workout_date);setTeam(roomRosterTeam(room));setWorkoutId(room.workout.id)
   setGroups(room.groups);setCount(room.groups.length);setParticipantIds(room.groups.flatMap(g=>g.players.map(p=>p.id)))
   setDefaults(room.defaults);setBlockTiming(room.blockTiming);setAutoBlocks(room.autoBlocks);setAnnounceDelay(room.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
-  setOverrideId(blocksOf(room.workout)[0]?.id||'');setSearch('');setPlateConfig(room.plateConfig??defaultPlateConfig());setSmartResult(null)
+  setOverrideId(blocksOf(room.workout)[0]?.id||'');setSearch('');setPlateConfig(room.plateConfig??defaultPlateConfig());setSmartResult(null);setManualGrouping(false)
  }
  function resetSetup(room:SessionData|undefined){
   const fresh=freshTrainingGroups(room,()=>crypto.randomUUID())
@@ -76,7 +76,7 @@ export default function LiveTrainingConsole(){
   setDefaults(room?.defaults||{...DEFAULT_TIMING});setAutoBlocks(room?.autoBlocks??false)
   setAnnounceDelay(room?.announcementSeconds??DEFAULT_ANNOUNCEMENT_SECONDS)
   setPlateConfig({...(room?.plateConfig??defaultPlateConfig()),exercises:{}})
-  setEditingSetup(false)
+  setEditingSetup(false);setManualGrouping(false)
  }
  useEffect(()=>{
   if(sync.loading||sync.stale||hydrated.current===roomKey)return
@@ -97,7 +97,7 @@ export default function LiveTrainingConsole(){
   const next=[...new Set(ids)]
   setParticipantIds(next)
   setGroups(prev=>retainSelectedGroups(prev,next))
-  setSmartResult(null);setMessage('')
+  setSmartResult(null);setMessage('');if(!next.length)setManualGrouping(false)
  }
  async function completeSession(){
   if(!session||!state||disabled||groupingLock.current)return
@@ -132,7 +132,7 @@ export default function LiveTrainingConsole(){
  },[date,team])
  function changeTeam(value:string){
   if(participantIds.length&&!window.confirm('Change team and clear the selected athletes and draft groups?'))return
-  setTeam(value);switchWorkout('');setGroups(groupList(count));setParticipantIds([]);setSearch('');setOverrideId('');setBlockTiming({})
+  setTeam(value);switchWorkout('');setGroups(groupList(count));setParticipantIds([]);setSearch('');setOverrideId('');setBlockTiming({});setManualGrouping(false)
  }
  function switchWorkout(id:string){if(id!==workoutId){setPlateConfig(prev=>({...prev,exercises:{}}));setSmartResult(null)};setWorkoutId(id);setBlockTiming({});setOverrideId('')}
  function changeGroupCount(value:number){
@@ -143,7 +143,7 @@ export default function LiveTrainingConsole(){
  }
  function rebuild(){
   if(groups.some(g=>g.players.length)&&!window.confirm('Clear all group assignments? Your selected athletes will stay selected.'))return
-  setGroups(groupList(count));setSmartResult(null);setMessage('Groups cleared. Your selected athletes are still selected.')
+  setGroups(groupList(count));setSmartResult(null);setManualGrouping(false);setMessage('Groups cleared. Your selected athletes are still selected.')
  }
  async function autoAssign(){
   if(groupBusy||groupingLock.current)return
@@ -286,7 +286,7 @@ export default function LiveTrainingConsole(){
  return <main className="es-coach es-simple-console">
   <header className="es-coach-header"><div><h1 className="es-console-title">Live session</h1><span className={'es-connection '+(sync.stale?'delayed':'')}>{sessionStatus}{sync.scope==='preview'?' · Preview':''}</span></div><div className="es-actions"><Link href="/admin/session/tv" className="es-gold" target="_blank" rel="noopener noreferrer">Open TV View ↗</Link></div></header>
   {(sync.error||message)&&<div className={'es-notice '+(sync.error||message.startsWith('Error')?'error':'')} role="status">{sync.error?'Sync error — '+sync.error:message} {sync.error&&<button onClick={()=>void sync.refresh()}>Retry</button>}</div>}
-  {sync.loading||hydrated.current===null?<section className="es-panel"><p>{sync.error?'Unable to connect to the room. Retry above.':'Connecting to the shared session…'}</p></section>:showSetup?<>
+  {sync.loading||hydrated.current!==roomKey?<section className="es-panel"><p>{sync.error?'Unable to connect to the room. Retry above.':'Connecting to the shared session…'}</p></section>:showSetup?<>
    {editingSetup&&session&&<div className="es-edit-banner"><div><strong>Editing the paused room</strong><p>Preparing these groups will restart the workout from the beginning.</p></div><button onClick={cancelSetup} disabled={disabled||groupBusy}>Back to session</button></div>}
    <section className="es-panel es-setup">
     <div className="es-panel-heading"><h2><span className="es-step">1</span> Choose workout</h2><span className="es-muted">{selected?draftBlocks.length+' blocks':'Select a daily workout'}</span></div>
@@ -308,7 +308,8 @@ export default function LiveTrainingConsole(){
     <fieldset disabled={groupBusy} className="es-group-fieldset">
      <div className="es-group-generation"><label>Number of groups<select value={count} onChange={e=>changeGroupCount(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label><label>Grouping method<select value={effectiveMethod} onChange={e=>setAssignmentMethod(e.target.value as 'plates'|'balanced')}><option value="plates" disabled={!!selected&&!groupingStations.length}>Similar barbell loads</option><option value="balanced">Balanced by headcount</option></select></label><button type="button" className="es-primary" disabled={rosterLoading||workoutLoading||!selected||!selectedParticipants.length||(effectiveMethod==='plates'&&!canSmartAssign)} onClick={()=>void autoAssign()}>{assigning?'Calculating…':'Create groups'}</button></div>
      <p className="es-muted es-method-note">{effectiveMethod==='plates'?canSmartAssign?plateGroupCount+' barbell exercise'+(plateGroupCount===1?'':'s')+' · Similar loads and evenly sized groups.':'Choose a workout with percentage-based barbell sets, or use balanced grouping.':'Distribute selected athletes evenly across the groups.'}</p>
-     {(selectedParticipants.length>0||assigned.size>0)&&<div className="es-group-setup es-selected-groups">{unassigned.length>0&&<aside className="es-coach-group"><h3>Not assigned ({unassigned.length})</h3><div className="es-unassigned">{unassigned.map(p=>playerRow(p,''))}</div></aside>}<div className="es-group-grid">{groups.map(g=><section key={g.id} className="es-coach-group"><h3>{g.name} <span>{g.players.length} athletes</span></h3>{g.players.map((p,i)=>playerRow(p,g.id,i,g.players.length))}{!g.players.length&&<p className="es-muted">No athletes assigned</p>}</section>)}</div></div>}
+     {selectedParticipants.length>0&&!assigned.size&&!manualGrouping&&<button type="button" className="es-roster-refresh" onClick={()=>setManualGrouping(true)}>Assign groups manually</button>}
+     {(manualGrouping||assigned.size>0)&&<div className="es-group-setup es-selected-groups">{unassigned.length>0&&<aside className="es-coach-group"><h3>Not assigned ({unassigned.length})</h3><div className="es-unassigned">{unassigned.map(p=>playerRow(p,''))}</div></aside>}<div className="es-group-grid">{groups.map(g=><section key={g.id} className="es-coach-group"><h3>{g.name} <span>{g.players.length} athletes</span></h3>{g.players.map((p,i)=>playerRow(p,g.id,i,g.players.length))}{!g.players.length&&<p className="es-muted">No athletes assigned</p>}</section>)}</div></div>}
      {assigned.size>0&&<button type="button" className="es-clear-groups" onClick={rebuild}>Clear group assignments</button>}
      {smartPlan&&<SmartGroupDetails plan={smartPlan} groups={groups}/>}
     </fieldset>

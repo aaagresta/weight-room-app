@@ -1,6 +1,6 @@
 'use client'
 import React from 'react'
-import {blocksOf,stationFor,targetLoad,prescription,clockText,PHASE_LABEL,effectivePhase,announcementLabel, type SessionData, type Projection, type Step} from '@/lib/live-training'
+import {blocksOf,stationFor,targetLoad,prescription,clockText,PHASE_LABEL,effectivePhase,announcementLabel, athleteJoinedForStep, type SessionData, type Projection, type Step} from '@/lib/live-training'
 import {plateBreakdown} from '@/lib/plate-calculator'
 import {PlateBreakdown} from './plate-breakdown'
 import '../live-training.css'
@@ -55,13 +55,14 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
     <div className="es-tv-group-heading"><h2>Training groups</h2><span>{stale?'SYNC DELAYED — WAIT FOR COACH':announcing?'GET READY — NOT WORKING YET':phase==='rotate'?(rotating?'PULSING GOLD OUTLINE = NEXT STATION':'PAUSED — NEXT STATION ASSIGNMENTS'):phase==='work'&&state.running?'GOLD OUTLINE = WORKING STATION':phase==='work'?'PAUSED — ASSIGNMENTS SHOWN':PHASE_LABEL[step.phase]}</span></div>
     <div className="es-tv-groups" style={{'--group-count':Math.min(6,Math.max(1,session.groups.length))} as React.CSSProperties}>
       {session.groups.map((g)=><section key={g.id} className="es-tv-group"><header><strong>{g.name}</strong><span>{g.players.length} athletes</span></header><div className="es-tv-athletes">
-        {Array.from({length:step.rotations},(_,i)=>{
+        {Array.from({length:Math.max(step.rotations,g.players.length)},(_,i)=>{
           const athlete=g.players[i]
           if(!athlete)return <div className="es-tv-athlete vacant" key={'vacant'+i}><div><strong>Open position</strong><span>No athlete</span></div><b>—</b></div>
-          const station=showPreview?stationFor(step,block,i,true):null
+          const joined=athleteJoinedForStep(session,athlete.id,step)
+          const station=showPreview&&joined?stationFor(step,block,i,true):null
           const load=station?targetLoad(session,athlete,station):null
           const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null
-          const rest=stale?'Wait for coach':announcing?'Get ready':phase==='done'?'Complete':phase==='hold'?'Await coach':phase==='rest'?'Group rest':phase==='exercise'||phase==='block'?'Transition':'Rest / Spotter'
+          const rest=stale?'Wait for coach':!joined?'Waiting to join':announcing?'Get ready':phase==='done'?'Complete':phase==='hold'?'Await coach':phase==='rest'?'Group rest':phase==='exercise'||phase==='block'?'Transition':'Rest / Spotter'
           return <div key={athlete.id} className={'es-tv-athlete '+(station?(highlighted?(rotating?'active rotating':'active'):'assigned'):'rest')}><div><strong>{athlete.first_name} {athlete.last_name}</strong><span>{station?.exercise.name||rest}</span></div><b className={load?.weight===null?'es-load-text':''}>{load?load.weight!==null?<>{load.weight}<small> LB</small></>:load.text:'—'}</b><PlateBreakdown result={plates}/></div>
         })}
       </div></section>)}

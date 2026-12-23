@@ -3,7 +3,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react'
 import Link from 'next/link'
 import {supabase} from '@/lib/supabase'
 import {useLiveTraining} from '@/lib/live-training-sync'
-import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,resizeTrainingGroups,activeTrainingSession,trainingRoomLifecycleKey,completeTrainingSession,retainSelectedGroups,groupAssignmentsMatch,freshTrainingGroups,roomRosterTeam,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
+import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,resizeTrainingGroups,activeTrainingSession,trainingRoomLifecycleKey,completeTrainingSession,retainSelectedGroups,groupAssignmentsMatch,freshTrainingGroups,roomRosterTeam,planLateArrival,addLateAthlete,athleteJoinedForStep,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
 import {CircularTimer} from './components/room-display'
 import {defaultPlateConfig,plateBreakdown,validPlateConfig,type PlateConfig} from '@/lib/plate-calculator'
 import {PlateBreakdown} from './components/plate-breakdown'
@@ -27,6 +27,7 @@ export default function LiveTrainingConsole(){
  const [announceDelay,setAnnounceDelay]=useState(DEFAULT_ANNOUNCEMENT_SECONDS)
  const [plateConfig,setPlateConfig]=useState<PlateConfig>(defaultPlateConfig)
  const [rosterLoading,setRosterLoading]=useState(true),[workoutLoading,setWorkoutLoading]=useState(true)
+ const [lateAthleteId,setLateAthleteId]=useState(''),[lateGroupId,setLateGroupId]=useState('')
  const [editingSetup,setEditingSetup]=useState(false),[manualGrouping,setManualGrouping]=useState(false)
  const hydrated=useRef<string|null>(null),lock=useRef(false)
  const roomKey=trainingRoomLifecycleKey(lastRoom)
@@ -61,6 +62,11 @@ export default function LiveTrainingConsole(){
  const canSmartAssign=!!selected&&groupingStations.length>0&&validPlateConfig(plateConfig)&&!workoutLoading
  const effectiveMethod=selected&&!groupingStations.length?'balanced':assignmentMethod
  const nextStep=!selected?'Choose a saved workout.':!draftBlocks.length?'The selected workout has no prescribed sets.':!selectedParticipants.length?'Select the athletes who are here.':!groupsReady?'Create groups and assign every selected athlete.':!validPlateConfig(plateConfig)?'Check the plate calculator settings.':state?.running?'Pause the current room before replacing it.':'Ready to prepare the room.'
+ const liveRosterIds=new Set(session?.groups.flatMap(g=>g.players.map(p=>p.id))||[])
+ const lateCandidates=roster.filter(p=>!liveRosterIds.has(p.id))
+ const latePlan=session&&state&&lateGroupId?planLateArrival(session,state,lateGroupId):null
+ const lateBlock=latePlan?blocks[latePlan.position.block]:null
+ const latePlanText=latePlan?.immediate?'Joins the current round at the available position.':latePlan&&lateBlock?'Joins '+lateBlock.name+' · '+(lateBlock.superset?'Round ':'Set ')+(latePlan.position.round+1)+(!lateBlock.superset?' · '+(lateBlock.exercises[latePlan.position.exercise]?.name||''):'')+'. Existing rotations stay unchanged.':'No safe rotation remains in this group. Try another group.'
  const sessionStatus=sync.loading?'Connecting':sync.stale?'Sync delayed':!state?'Ready for setup':state.step.phase==='done'?'Workout finished':state.step.phase==='hold'?'Waiting for coach':state.running?'Running':'Ready / paused'
 
  function restoreRoomDraft(room:SessionData){
@@ -81,6 +87,7 @@ export default function LiveTrainingConsole(){
  useEffect(()=>{
   if(sync.loading||sync.stale||hydrated.current===roomKey)return
   hydrated.current=roomKey
+  setLateAthleteId('');setLateGroupId('')
   setEditingSetup(false)
   if(session)restoreRoomDraft(session)
   else resetSetup(lastRoom)
@@ -248,6 +255,22 @@ export default function LiveTrainingConsole(){
   }
   await commit({...session,clock})
  }
+ async function addLatePlayer(){
+  if(!session||!state||disabled||lock.current||state.running)return
+  const athlete=lateCandidates.find(p=>p.id===lateAthleteId),group=session.groups.find(g=>g.id===lateGroupId)
+  if(!athlete||!group){setMessage('Choose an available athlete and a training group.');return}
+  const plan=planLateArrival(session,state,group.id)
+  if(!plan){setMessage('No safe rotation remains for this group. Choose another group.');return}
+  lock.current=true;setBusy(true)
+  try{
+   const maxes=await fetchTrainingMaxes([athlete.id])
+   const next=addLateAthlete(session,state,group.id,athlete,maxes)
+   await sync.save(next,row?.revision??null)
+   setGroups(next.groups);setParticipantIds(next.groups.flatMap(g=>g.players.map(p=>p.id)))
+   setLateAthleteId('')
+   setMessage(athlete.first_name+' '+athlete.last_name+' added to '+group.name+'. '+(plan.immediate?'Joins the current round.':'Joins at the next scheduled round.')+' The timer is still paused.')
+  }catch(e){setMessage('Error adding athlete: '+(e instanceof Error?e.message:String(e)))}finally{lock.current=false;setBusy(false)}
+ }
  async function applyTiming(){
   if(!session||!state||disabled)return
   if(state.running){setMessage('Pause the room before applying timer changes.');return}
@@ -282,7 +305,7 @@ export default function LiveTrainingConsole(){
    </details>
  </section>
  const equipment=<PlateSettings config={plateConfig} setConfig={setPlateConfig} blocks={draftBlocks} apply={()=>void applyPlates()} canApply={!showSetup&&!disabled&&plateSettingsMatch&&!!state&&!state.running} changed={platesChanged} running={!!state?.running} setup={showSetup}/>
- const liveGroups=session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const station=effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate'?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null;return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight!=null?' · '+load.weight+' lb':load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}<PlateBreakdown result={plates}/></div>})}</section>)}</div></section>
+ const liveGroups=session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const joined=athleteJoinedForStep(session,p.id,state.step);const station=joined&&(effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate')?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null;return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{!joined?'Waiting to join':station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight!=null?' · '+load.weight+' lb':load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}<PlateBreakdown result={plates}/></div>})}</section>)}</div></section>
  return <main className="es-coach es-simple-console">
   <header className="es-coach-header"><div><h1 className="es-console-title">Live session</h1><span className={'es-connection '+(sync.stale?'delayed':'')}>{sessionStatus}{sync.scope==='preview'?' · Preview':''}</span></div><div className="es-actions"><Link href="/admin/session/tv" className="es-gold" target="_blank" rel="noopener noreferrer">Open TV View ↗</Link></div></header>
   {(sync.error||message)&&<div className={'es-notice '+(sync.error||message.startsWith('Error')?'error':'')} role="status">{sync.error?'Sync error — '+sync.error:message} {sync.error&&<button onClick={()=>void sync.refresh()}>Retry</button>}</div>}
@@ -327,6 +350,18 @@ export default function LiveTrainingConsole(){
      <button className="es-full" disabled={disabled||state.step.phase==='done'} onClick={()=>void action('advanceBlock')}>Advance block →</button>
     </section>
    </div>
+   {effectivePhase(state.step)!=='done'&&<section className="es-panel es-settings-panel es-late-arrival">
+    <details><summary><strong>+ Add late athlete</strong><span>Keep the current session</span></summary>
+     <p className="es-muted">Add a player who arrives late without restarting the workout. Pause the timer first.</p>
+     <div className="es-late-fields">
+      <label>Athlete<select value={lateAthleteId} disabled={disabled||rosterLoading} onChange={e=>setLateAthleteId(e.target.value)}><option value="">{rosterLoading?'Loading roster…':'Choose an athlete'}</option>{lateCandidates.map(p=><option key={p.id} value={p.id}>{p.last_name}, {p.first_name}{p.team_level?' · '+p.team_level:''}</option>)}</select></label>
+      <label>Training group<select value={lateGroupId} disabled={disabled} onChange={e=>setLateGroupId(e.target.value)}><option value="">Choose a group</option>{session.groups.map(g=><option key={g.id} value={g.id}>{g.name} · {g.players.length} athletes</option>)}</select></label>
+     </div>
+     {lateGroupId&&<p className="es-muted" role="status">{latePlanText}</p>}
+     {!rosterLoading&&!lateCandidates.length&&<p className="es-muted">Every roster athlete is already in a group.</p>}
+     {state.running?<button className="es-full es-primary" disabled={disabled} onClick={()=>void action('pause')}>Pause to add athlete</button>:<button className="es-full es-gold" disabled={disabled||rosterLoading||!lateCandidates.some(p=>p.id===lateAthleteId)||!latePlan} onClick={()=>void addLatePlayer()}>{busy?'Saving…':'Add athlete to group'}</button>}
+    </details>
+   </section>}
    {liveGroups}
    {timerSettings}{equipment}
   </>:<section className="es-panel"><p>Room has no valid workout steps. Complete the session and prepare a new workout.</p><button className="es-danger" disabled={disabled} onClick={()=>{if(session&&window.confirm('Complete this room and return to setup?'))void commit(completeTrainingSession(session,sync.now))}}>Complete session</button></section>}

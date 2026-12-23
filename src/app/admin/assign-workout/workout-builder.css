@@ -282,3 +282,24 @@
   .wb .wb-block-header { gap: 6px; }
   .wb .wb-exercise-move > label { flex: 1 1 100%; }
 }
+
+/* Validation and recoverable draft state */
+.wb .wb-builder-fields { display:grid; gap:12px; border:0; margin:0; padding:0; min-width:0; }
+.wb .wb-draft-status { border:1px solid #b9d2c3; background:#eff8f2; color:#245739; border-radius:7px; padding:9px 12px; font-size:12px; font-weight:650; }
+.wb .wb-draft-unavailable { border-color:#e9cb8e; background:#fffae9; color:#77500a; }
+.wb .wb-validation-summary { border:1px solid #e1a4a4; border-left:4px solid #b93030; border-radius:7px; padding:12px 14px; background:#fff5f4; color:#922929; scroll-margin:16px; }
+.wb .wb-validation-summary strong { display:block; font-size:15px; }
+.wb .wb-validation-summary p { margin:5px 0; font-size:12px; }
+.wb .wb-validation-summary ul { margin:8px 0 0; padding-left:20px; }
+.wb .wb-validation-summary li + li { margin-top:4px; }
+.wb .wb-validation-summary button { color:#922929; background:none; border:0; padding:2px 0; text-align:left; text-decoration:underline; font-size:12px; cursor:pointer; }
+.wb .wb-invalid-block { border-color:#e3a7a7; }
+.wb .wb-invalid-exercise > .wb-exercise-row { background:#fff3f2; box-shadow:inset 3px 0 #c43d3d; }
+.wb [aria-invalid="true"] { border-color:#be3030; background:#fff7f6; box-shadow:0 0 0 1px #be3030; }
+.wb .wb-field-error { display:block; color:#a02828; font-size:11px; font-weight:650; line-height:1.35; margin-top:4px; overflow-wrap:anywhere; }
+.wb .wb-set-errors { grid-column:1 / -1; padding:0 4px 4px; }
+.wb .wb-set-section-error:empty { display:none; }
+.wb .wb-invalid-set { background:#fff8f7; }
+.wb .wb-issue-count { border:1px solid #e1a4a4; border-radius:6px; background:#fff2f1; color:#922929; font-size:12px; font-weight:700; padding:5px 8px; }
+.wb .wb-savebar { flex-wrap:wrap; }
+.wb .wb-savebar .wb-tools { flex-wrap:wrap; }

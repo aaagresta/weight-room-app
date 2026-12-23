@@ -42,6 +42,7 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
     {announcing&&!stale&&<div className={'es-announcement '+(state.running?'pulse':'')} role="status" aria-live="polite"><div><small>{state.running?'UP NEXT':'PAUSED · UP NEXT'}</small><strong>{announcementLabel(step)}</strong><span>{detail}</span></div><div className="es-announcement-count"><b>{Math.ceil(state.remainingMs/1000)}</b><small>SEC</small></div></div>}
     <div className="es-tv-top">
       <section className="es-tv-panel es-tv-workout"><h2>Daily workout</h2><div className="es-tv-blocklist">{blocks.map((b,i)=><div key={i} className={'es-tv-block '+(i===step.block?'current':'')}><strong>{String.fromCharCode(65+i)} · {b.name}</strong><span>{b.exercises.map(x=>x.name).join(' · ')}</span></div>)}</div></section>
+      <section className="es-tv-panel es-tv-timer"><div className="es-kicker">Master timer</div><CircularTimer state={state} stale={stale}/><strong>Rotation {rotation+1} / {step.rotations}</strong></section>
       <section className="es-tv-panel es-tv-current">
         <div className="es-kicker">Current block</div>
         <div className="es-tv-current-title"><h2>{String.fromCharCode(65+step.block)} · {block.name}</h2><span className="es-format">{block.superset?'Superset':'Standard'}</span></div>
@@ -50,7 +51,6 @@ export function RoomDisplay({session,state,steps,stale,scope}:{session:SessionDa
         {otherExercises.length>0&&<div className="es-block-other"><small>Also in this block</small> {otherExercises.map(ex=>ex.name).join(' · ')}</div>}
         {step.rotations>activeSlotCount&&<div className="es-prescription rest"><b>↻</b><strong>Rest / Spotter</strong><span>{step.rotations-activeSlotCount} {step.rotations-activeSlotCount===1?'position':'positions'}</span></div>}
       </section>
-      <section className="es-tv-panel es-tv-timer"><div className="es-kicker">Master timer</div><CircularTimer state={state} stale={stale}/><strong>Rotation {rotation+1} / {step.rotations}</strong></section>
     </div>
     <div className="es-tv-group-heading"><h2>Training groups</h2><span>{stale?'SYNC DELAYED — WAIT FOR COACH':announcing?'GET READY — NOT WORKING YET':phase==='rotate'?(rotating?'PULSING GOLD OUTLINE = NEXT STATION':'PAUSED — NEXT STATION ASSIGNMENTS'):phase==='work'&&state.running?'GOLD OUTLINE = WORKING STATION':phase==='work'?'PAUSED — ASSIGNMENTS SHOWN':PHASE_LABEL[step.phase]}</span></div>
     <div className="es-tv-groups" style={{'--group-count':Math.min(6,Math.max(1,session.groups.length))} as React.CSSProperties}>

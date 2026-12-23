@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { safeExerciseVideoUrl } from '@/lib/exercise-video'
 import { measurementTypes, measurementType, type MeasurementType } from '@/lib/exercise-measurement'
+import { validateWorkoutDraft, readWorkoutDraft, type WorkoutDraft, type WorkoutExercise, type WorkoutIssue, type WorkoutSet } from '@/lib/workout-builder-validation'
 
 type ExerciseOption = {
   id: string
@@ -16,25 +17,6 @@ type ExerciseOption = {
   videoUrl: string | null
   description: string
   mode: MeasurementType
-}
-
-type WorkoutSet = {
-  id: string
-  setNumber: number
-  targetReps: string
-  percent: string
-  useMax: boolean
-  maxLift: string
-}
-
-type WorkoutExercise = {
-  id: string
-  block: WorkoutBlock
-  name: string
-  videoUrl: string
-  description: string
-  mode: MeasurementType
-  sets: WorkoutSet[]
 }
 
 type SavedWorkoutSet = {
@@ -119,7 +101,11 @@ export default function AssignWorkoutPage() {
   const [date, setDate] = useState(today)
   const [team, setTeam] = useState('Varsity')
   const [title, setTitle] = useState('')
-  const [exercises, setExercises] = useState<WorkoutExercise[]>(() => [makeExercise()])
+  const [exercises, setExercises] = useState<WorkoutExercise[]>(() => [{
+    id: 'initial-exercise', block: { id: 'initial-block', name: 'Block 1', superset: false },
+    name: '', videoUrl: '', description: '', mode: 'weighted',
+    sets: [{ id: 'initial-set', setNumber: 1, targetReps: '', percent: '', useMax: false, maxLift: '' }],
+  }])
   const [exerciseOptions, setExerciseOptions] = useState<ExerciseOption[]>([])
   const [message, setMessage] = useState('')
   const [savedWorkouts, setSavedWorkouts] = useState<DailyWorkout[]>([])
@@ -216,6 +202,107 @@ export default function AssignWorkoutPage() {
   const [manageFolders, setManageFolders] = useState(false)
   const [collapsedExercises, setCollapsedExercises] = useState<string[]>([])
   const messageRef = React.useRef<HTMLDivElement>(null)
+  const saveLock = React.useRef(false)
+  const [validationMode, setValidationMode] = useState<'save' | 'test' | null>(null)
+  const [focusTarget, setFocusTarget] = useState<string | null>(null)
+  const [draftReady, setDraftReady] = useState(false)
+  const [draftKey, setDraftKey] = useState<string | null>(null)
+  const [draftStatus, setDraftStatus] = useState<'idle' | 'saved' | 'unavailable'>('idle')
+  const [restored, setRestored] = useState(false)
+  const draft: WorkoutDraft = { date, team, title, exercises, editingWorkoutId }
+  const serializedDraft = JSON.stringify(draft)
+  const cleanDraft = React.useRef(serializedDraft)
+  const hasUnsavedChanges = serializedDraft !== cleanDraft.current
+  const issues = validationMode ? validateWorkoutDraft(draft, savedWorkouts, safeExerciseVideoUrl, validationMode === 'save') : []
+
+  // Drafts are browser-local and scoped to the signed-in coach; incomplete fields are preserved.
+  useEffect(() => {
+    let active = true
+    async function restoreDraft() {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession()
+        if (!active) return
+        if (error || !session?.user.id) { setDraftStatus('unavailable'); return }
+        const key = 'eagle-strength-workout-draft-v1:' + session.user.id
+        const raw = localStorage.getItem(key)
+        if (raw) {
+          const previous = readWorkoutDraft(raw)
+          if (!previous) { setDraftStatus('unavailable'); return }
+          setDate(previous.date)
+          setTeam(previous.team)
+          setTitle(previous.title)
+          setExercises(previous.exercises)
+          setEditingWorkoutId(previous.editingWorkoutId)
+          setCollapsedExercises([])
+          setRestored(true)
+        }
+        setDraftKey(key)
+      } catch { if (active) setDraftStatus('unavailable') }
+      finally { if (active) setDraftReady(true) }
+    }
+    void restoreDraft()
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!draftReady || !draftKey) return
+    try {
+      if (hasUnsavedChanges) {
+        localStorage.setItem(draftKey, JSON.stringify({ version: 1, draft: JSON.parse(serializedDraft) }))
+        setDraftStatus('saved')
+      } else {
+        localStorage.removeItem(draftKey)
+        setDraftStatus('idle')
+      }
+    } catch { setDraftStatus('unavailable') }
+  }, [draftReady, draftKey, serializedDraft, hasUnsavedChanges])
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return
+    const preventLoss = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', preventLoss)
+    return () => window.removeEventListener('beforeunload', preventLoss)
+  }, [hasUnsavedChanges])
+
+  useEffect(() => {
+    if (!focusTarget) return
+    const target = document.getElementById(focusTarget)
+    if (target) {
+      const details = target.closest('details')
+      if (details) details.open = true
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+    setFocusTarget(null)
+  }, [focusTarget])
+
+  function goToIssue(issue: WorkoutIssue) {
+    if (issue.exerciseId) setCollapsedExercises(prev => prev.filter(id => id !== issue.exerciseId))
+    setFocusTarget(issue.field)
+  }
+
+  function fieldProps(field: string) {
+    const issue = issues.find(item => item.field === field)
+    return { id: field, 'aria-invalid': issue ? true as const : undefined, 'aria-describedby': issue ? field + '-error' : undefined }
+  }
+
+  function fieldError(field: string) {
+    const issue = issues.find(item => item.field === field)
+    return issue ? <small className="wb-field-error" id={field + '-error'}>{issue.message}</small> : null
+  }
+
+  function checkDraft(mode: 'save' | 'test') {
+    const found = validateWorkoutDraft(draft, savedWorkouts, safeExerciseVideoUrl, mode === 'save')
+    setValidationMode(mode)
+    if (!found.length) return true
+    const invalidExercises = new Set(found.map(issue => issue.exerciseId).filter(Boolean))
+    setCollapsedExercises(prev => prev.filter(id => !invalidExercises.has(id)))
+    setFocusTarget('wb-validation-summary')
+    return false
+  }
 
   useEffect(() => {
     if (message.startsWith('Error') || message.includes('required')) messageRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -284,13 +371,17 @@ export default function AssignWorkoutPage() {
   }
 
   function resetForm() {
+    const fresh = { date: today, team: 'Varsity', title: '', exercises: [makeExercise()], editingWorkoutId: null }
+    cleanDraft.current = JSON.stringify(fresh)
     setEditingWorkoutId(null)
-    setDate(today)
-    setTeam('Varsity')
-    setTitle('')
-    setExercises([makeExercise()])
+    setDate(fresh.date)
+    setTeam(fresh.team)
+    setTitle(fresh.title)
+    setExercises(fresh.exercises)
     setCollapsedExercises([])
     setLibrarySearch('')
+    setValidationMode(null)
+    setRestored(false)
   }
 
   function addExercise(block: WorkoutBlock) {
@@ -360,14 +451,6 @@ export default function AssignWorkoutPage() {
     })
   }
 
-  function validateBlocks() {
-    const groups = groupWorkoutExercises(exercises)
-    const invalid = groups.find(group => !group.block || !group.block.name.trim() || (group.block.superset && group.exercises.length < 2))
-    if (!invalid) return true
-    setMessage(!invalid.block || !invalid.block.name.trim() ? 'Error: Enter a name for every block.' : 'Error: ' + invalid.block.name + ' needs at least two exercises for a superset. Add an exercise or switch to standard.')
-    return false
-  }
-
   function updateExerciseName(exerciseId: string, value: string) {
     setExercises((prev) =>
       prev.map((exercise) =>
@@ -383,7 +466,7 @@ export default function AssignWorkoutPage() {
         const nextSetNumber = exercise.sets.length + 1
         return {
           ...exercise,
-          sets: [...exercise.sets, { ...exercise.sets[exercise.sets.length - 1], id: crypto.randomUUID(), setNumber: nextSetNumber }],
+          sets: [...exercise.sets, { ...(exercise.sets[exercise.sets.length - 1] || makeSet(nextSetNumber)), id: crypto.randomUUID(), setNumber: nextSetNumber }],
         }
       })
     )
@@ -429,6 +512,10 @@ export default function AssignWorkoutPage() {
   }
 
   function startEditWorkout(workout: DailyWorkout, duplicate = false) {
+    if (saving || !draftReady) return
+    if (hasUnsavedChanges && !window.confirm('Replace your current unsaved draft with this workout? Your current draft will be discarded.')) return
+    setValidationMode(null)
+    setRestored(false)
     setEditingWorkoutId(duplicate ? null : workout.id)
     setDate(duplicate ? date : workout.workout_date)
     setTeam(workout.team_level)
@@ -454,8 +541,10 @@ export default function AssignWorkoutPage() {
           })) || [makeSet(1)],
       })) || [makeExercise()]
 
-    setExercises(rebuiltExercises.length > 0 ? rebuiltExercises : [makeExercise()])
-    setCollapsedExercises(rebuiltExercises.slice(1).map(exercise => exercise.id))
+    const rebuilt = rebuiltExercises.length > 0 ? rebuiltExercises : [makeExercise()]
+    if (!duplicate) cleanDraft.current = JSON.stringify({ date: workout.workout_date, team: workout.team_level, title: workout.title, exercises: rebuilt, editingWorkoutId: workout.id })
+    setExercises(rebuilt)
+    setCollapsedExercises(rebuilt.slice(1).map(exercise => exercise.id))
     setLibrarySearch('')
     setView('builder')
     setMessage(duplicate ? 'Template copied into draft. Choose a new date and save.' : 'Editing workout.')
@@ -466,31 +555,9 @@ export default function AssignWorkoutPage() {
     e.preventDefault()
     setMessage('')
 
-    if (saving || loading) return
-    if (!date) { setMessage('Error: Choose a workout date.'); return }
-    if (!validateBlocks()) return
-    const invalidExercise = exercises.some(exercise => !exercise.name.trim()
-      || !exercise.sets.length
-      || (exercise.mode === 'duration' && exercise.sets.length !== 1)
-      || exercise.sets.some(set => {
-        const target = Number(set.targetReps)
-        return !Number.isFinite(target) || target <= 0
-          || (exercise.mode !== 'distance' && (!Number.isInteger(target) || target > 2147483647))
-          || (exercise.mode === 'weighted' && set.useMax
-            && (!Number.isFinite(Number(set.percent)) || Number(set.percent) <= 0 || !set.maxLift.trim()))
-      }))
-    if (invalidExercise) {
-      setCollapsedExercises([])
-      setMessage('Error: Enter a positive target for every set and select a max lift and percentage for percentage sets.')
-      return
-    }
-    if (new Set(exercises.map(ex => ex.name.trim().toLowerCase())).size !== exercises.length) { setMessage('Error: Use one exercise card per exercise to avoid duplicate set identifiers.'); return }
-    if (!title.trim()) {
-      setMessage('Workout title is required.')
-      return
-    }
+    if (saving || loading || !draftReady || saveLock.current) return
+    if (!checkDraft('save')) return
 
-    if (exercises.some(ex => ex.videoUrl.trim() && !safeExerciseVideoUrl(ex.videoUrl))) { setMessage('Error: Exercise video links must be valid HTTPS URLs.'); return }
     const cleanedExercises = exercises
       .map((exercise) => ({
         name: exercise.name.trim(),
@@ -510,62 +577,47 @@ export default function AssignWorkoutPage() {
       }))
       .filter((exercise) => exercise.name !== '' && exercise.sets.length > 0)
 
-    if (cleanedExercises.length === 0) {
-      setMessage('Add at least one exercise with at least one set.')
-      return
-    }
-
-    if (savedWorkouts.some(w=>w.id!==editingWorkoutId && w.workout_date===date && w.team_level===team)) { setMessage('Error: A workout already exists for this team and date. Edit that workout instead.'); return }
+    saveLock.current = true
     setSaving(true)
     try {
-    if (editingWorkoutId) {
-      const { error } = await supabase
-        .from('daily_workouts')
-        .update({
-          workout_date: date,
-          team_level: team,
-          title: title.trim(),
-          workout_data: {
-            exercises: cleanedExercises,
-          },
-        })
-        .eq('id', editingWorkoutId)
-
-      if (error) {
+      const payload = {
+        workout_date: date,
+        team_level: team,
+        title: title.trim(),
+        workout_data: { exercises: cleanedExercises },
+      }
+      // Verify exactly one record was persisted before clearing the draft.
+      const { data, error } = editingWorkoutId
+        ? await supabase.from('daily_workouts').update(payload).eq('id', editingWorkoutId).select('id').single()
+        : await supabase.from('daily_workouts').insert(payload).select('id').single()
+      if (error || !data?.id) {
         console.error(error)
-        setMessage(`Error updating workout: ${error.message}`)
+        setMessage(error?.code === '23505'
+          ? 'Error: A workout already exists for this team and date. Change the date or team and try again. Your draft is still here.'
+          : 'Error ' + (editingWorkoutId ? 'updating' : 'saving') + ' workout: ' + (error?.message || 'No saved workout was returned.') + ' Your draft is still here; try again.')
         return
       }
-
-      setMessage('Workout updated successfully.')
-    } else {
-      const { error } = await supabase.from('daily_workouts').insert([
-        {
-          workout_date: date,
-          team_level: team,
-          title: title.trim(),
-          workout_data: {
-            exercises: cleanedExercises,
-          },
-        },
-      ])
-
-      if (error) {
-        console.error(error)
-        setMessage(`Error saving workout: ${error.message}`)
-        return
-      }
-
-      setMessage('Workout saved successfully.')
+    } catch (error) {
+      console.error(error)
+      setMessage('Error: The save could not be confirmed. Your draft is still here. Check Saved workouts before retrying.')
+      return
+    } finally {
+      saveLock.current = false
+      setSaving(false)
     }
-
     resetForm()
-    await loadPageData()
-    setMessage(editingWorkoutId ? 'Workout updated successfully.' : 'Workout saved successfully.')
-    } finally { setSaving(false) }
+    try {
+      await loadPageData()
+      setMessage(editingWorkoutId ? 'Workout updated successfully.' : 'Workout saved successfully.')
+    } catch {
+      setLoading(false)
+      setMessage('Workout saved successfully. Refresh Saved workouts to see the latest changes.')
+    }
   }
 
   async function deleteWorkout(workoutId: string) {
+    if (saving) return
+    if (editingWorkoutId === workoutId && hasUnsavedChanges && !window.confirm('Deleting this workout will also discard its unsaved draft. Continue?')) return
     const confirmed = window.confirm('Delete this workout?')
     if (!confirmed) return
 
@@ -620,14 +672,8 @@ export default function AssignWorkoutPage() {
   }
 
   function testDraft() {
-    if (!validateBlocks()) return
-    if (exercises.some(ex => !ex.name.trim() || !ex.sets.length || ex.sets.some(set => {
-      const target = Number(set.targetReps)
-      return !Number.isFinite(target) || target <= 0 || (ex.mode !== 'distance' && !Number.isInteger(target))
-    }))) {
-      setMessage('Error: Select exercises and enter a positive target for every set.')
-      return
-    }
+    setMessage('')
+    if (!checkDraft('test')) return
     try {
       localStorage.setItem('eagle-mixed-workout-demo-v1', JSON.stringify(exercises.map(ex => ({
         name: ex.name, block: ex.block, mode: ex.mode, description: ex.description,
@@ -651,7 +697,7 @@ export default function AssignWorkoutPage() {
         <button type="button" aria-pressed={view === 'builder'} onClick={() => setView('builder')}>
           Build workout{editingWorkoutId ? ' · editing' : ''}
         </button>
-        <button type="button" aria-pressed={view === 'library'} onClick={() => setView('library')}>
+        <button type="button" aria-pressed={view === 'library'} disabled={saving || !draftReady} onClick={() => setView('library')}>
           Saved workouts <span className="wb-count">{savedWorkouts.length}</span>
         </button>
         <a href="/admin/calendar">Team calendar ↗</a>
@@ -661,21 +707,30 @@ export default function AssignWorkoutPage() {
         className={'wb-message ' + (message.startsWith('Error') || message.includes('required') ? 'wb-error' : '')}>{message}</div>}
 
       {view === 'builder' ? (
-        <form id="daily-workout-form" onSubmit={saveWorkout} className="wb-builder">
+        <form id="daily-workout-form" onSubmit={saveWorkout} className="wb-builder" noValidate>
+          <fieldset className="wb-builder-fields" disabled={saving || !draftReady}>
+          {(!draftReady || hasUnsavedChanges || restored || draftStatus === 'unavailable') && <div className={'wb-draft-status' + (draftStatus === 'unavailable' ? ' wb-draft-unavailable' : '')} role="status">
+            {!draftReady ? 'Checking for an unsaved workout…' : draftStatus === 'unavailable' ? 'Browser draft backup unavailable. Keep this page open until the workout saves.' : restored ? 'Unsaved workout recovered from this browser. Keep editing or save when ready.' : draftStatus === 'saved' ? 'Draft backed up on this browser · Not yet saved to the team' : 'Unsaved changes'}
+          </div>}
+          {issues.length > 0 && <section id="wb-validation-summary" className="wb-validation-summary" role="alert" tabIndex={-1}>
+            <strong>Fix {issues.length} {issues.length === 1 ? 'issue' : 'issues'} before {validationMode === 'test' ? 'testing' : 'saving'}</strong>
+            <p>Your changes are still here. Select an issue to go directly to the field.</p>
+            <ul>{issues.map(issue => <li key={issue.field}><button type="button" onClick={() => goToIssue(issue)}>{issue.message}</button></li>)}</ul>
+          </section>}
           <section className="wb-sheet wb-meta">
             <div className="wb-section-heading">
               <h2>{editingWorkoutId ? 'Edit workout' : 'New workout'}</h2>
               <button type="button" className="wb-text" disabled={saving} onClick={() => {
-                if (editingWorkoutId || title.trim() || exercises.some(ex => ex.name || ex.sets.some(s => s.targetReps))) {
+                if (hasUnsavedChanges || editingWorkoutId) {
                   if (!window.confirm('Clear the current draft? Saved workouts will not be changed.')) return
                 }
                 resetForm(); setMessage('')
               }}>{editingWorkoutId ? 'Cancel edit' : 'Clear draft'}</button>
             </div>
             <div className="wb-meta-grid">
-              <label>Workout title<input value={title} onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Upper Body / Speed" autoComplete="off" /></label>
-              <label>Date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+              <label>Workout title<input {...fieldProps("wb-title")} value={title} onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Upper Body / Speed" autoComplete="off" />{fieldError("wb-title")}</label>
+              <label>Date<input {...fieldProps("wb-date")} type="date" value={date} onChange={e => setDate(e.target.value)} />{fieldError("wb-date")}</label>
               <label>Team<select value={team} onChange={e => setTeam(e.target.value)}>
                 <option value="Varsity">Varsity</option><option value="JV">JV</option><option value="Freshman">Freshman</option>
                 {!['Varsity', 'JV', 'Freshman'].includes(team) && <option value={team}>{team}</option>}
@@ -718,7 +773,7 @@ export default function AssignWorkoutPage() {
               <div><h2>Workout blocks <span className="wb-count">{blocks.length}</span></h2></div>
               <div className="wb-tools">
                 {exercises.length > 1 && <button className="wb-text" type="button" onClick={() => setCollapsedExercises(allCollapsed ? [] : exercises.map(ex => ex.id))}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>}
-                <button type="button" className="wb-btn wb-primary" onClick={addBlock}>+ Add block</button>
+                <button type="button" id="wb-add-block" className="wb-btn wb-primary" onClick={addBlock}>+ Add block</button>
               </div>
             </div>
             <div className="wb-filter">
@@ -732,12 +787,12 @@ export default function AssignWorkoutPage() {
 
             <div className="wb-block-list">
               {blocks.map(({block, exercises: inBlock}, blockIndex) => block && (
-                <section key={block.id} className={'wb-block ' + (block.superset ? 'wb-block-superset' : '')}>
+                <section key={block.id} className={'wb-block ' + (block.superset ? 'wb-block-superset' : '') + (issues.some(issue => issue.blockId === block.id) ? ' wb-invalid-block' : '')}>
                   <div className="wb-block-header">
-                    <label className="wb-block-name">Block name<input value={block.name} onChange={e => updateBlock(block.id, {name: e.target.value})} /></label>
-                    <label>Format<select value={block.superset ? 'superset' : 'standard'} onChange={e => updateBlock(block.id, {superset: e.target.value === 'superset'})}>
+                    <label className="wb-block-name">Block name<input {...fieldProps("wb-block-name-" + block.id)} value={block.name} onChange={e => updateBlock(block.id, {name: e.target.value})} />{fieldError("wb-block-name-" + block.id)}</label>
+                    <label>Format<select {...fieldProps("wb-block-format-" + block.id)} value={block.superset ? 'superset' : 'standard'} onChange={e => updateBlock(block.id, {superset: e.target.value === 'superset'})}>
                       <option value="standard">Standard</option><option value="superset">Superset</option>
-                    </select></label>
+                    </select>{fieldError("wb-block-format-" + block.id)}</label>
                     <div className="wb-tools wb-block-reorder">
                       <button type="button" className="wb-square" disabled={blockIndex === 0} aria-label={'Move ' + block.name + ' up'} onClick={() => moveBlock(block.id, -1)}>↑</button>
                       <button type="button" className="wb-square" disabled={blockIndex === blocks.length - 1} aria-label={'Move ' + block.name + ' down'} onClick={() => moveBlock(block.id, 1)}>↓</button>
@@ -753,7 +808,7 @@ export default function AssignWorkoutPage() {
                 const legacyName = exercise.name && !exerciseOptions.some(option => option.name === exercise.name)
                 const filter = librarySearch.trim().toLowerCase()
                 return (
-                  <article key={exercise.id} className={'wb-exercise ' + (expanded ? 'wb-expanded' : '')}>
+                  <article key={exercise.id} className={'wb-exercise ' + (expanded ? 'wb-expanded' : '') + (issues.some(issue => issue.exerciseId === exercise.id) ? ' wb-invalid-exercise' : '')}>
                     <div className="wb-exercise-row">
                       <button type="button" className="wb-expand wb-square" aria-label={(expanded ? 'Collapse ' : 'Expand ') + (exercise.name || 'exercise ' + (idx + 1))}
                         aria-expanded={expanded} onClick={() => setCollapsedExercises(prev => expanded ? [...prev, exercise.id] : prev.filter(id => id !== exercise.id))}>
@@ -761,7 +816,8 @@ export default function AssignWorkoutPage() {
                       </button>
                       <span className="wb-order">{String(idx + 1).padStart(2, '0')}</span>
                       <div className="wb-exercise-name">
-                        <select aria-label={'Exercise ' + (idx + 1)} value={exercise.name} onChange={e => {
+                        <select {...fieldProps('wb-ex-name-' + exercise.id)} aria-label={'Exercise ' + (idx + 1)} value={exercise.name} onChange={e => {
+                          if (exercise.name !== e.target.value && exercise.sets.some(set => set.targetReps.trim() || set.percent.trim()) && !window.confirm('Changing this exercise resets its sets. Continue?')) return
                           updateExerciseName(exercise.id, e.target.value)
                           setCollapsedExercises(prev => prev.filter(id => id !== exercise.id))
                         }}>
@@ -774,7 +830,8 @@ export default function AssignWorkoutPage() {
                             )}</optgroup> : null
                           })}
                         </select>
-                        {!expanded && <small className="wb-prescription">{summarizeExercise(exercise)}</small>}
+                        {fieldError('wb-ex-name-' + exercise.id)}
+                        {!expanded && <small className="wb-prescription">{summarizeExercise(exercise)}{issues.some(issue => issue.exerciseId === exercise.id) ? ' · Needs attention' : ''}</small>}
                       </div>
                       <select aria-label={'Measurement type for exercise ' + (idx + 1)} className="wb-mode" value={exercise.mode} onChange={e => chooseMode(exercise, e.target.value)}>
                         {Object.entries(measurementTypes).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -797,17 +854,17 @@ export default function AssignWorkoutPage() {
                         <span>Set</span><span>{targetLabel}</span>{weighted && <><span>Loading</span><span>% max</span><span>Max lift</span></>}<span></span>
                       </div>
                       {exercise.sets.map(set => (
-                        <div key={set.id} className={'wb-set-grid wb-set ' + (weighted ? 'wb-weighted' : 'wb-simple')}>
+                        <div key={set.id} className={'wb-set-grid wb-set ' + (weighted ? 'wb-weighted' : 'wb-simple') + (issues.some(issue => ['wb-target-', 'wb-percent-', 'wb-max-'].some(prefix => issue.field === prefix + set.id)) ? ' wb-invalid-set' : '')}>
                           <span className="wb-set-number">{set.setNumber}</span>
-                          <label><span className="wb-mobile-label">{targetLabel}</span><input inputMode={exercise.mode === 'distance' ? 'decimal' : 'numeric'} aria-label={'Set ' + set.setNumber + ' ' + targetLabel.toLowerCase()}
+                          <label><span className="wb-mobile-label">{targetLabel}</span><input {...fieldProps("wb-target-" + set.id)} inputMode={exercise.mode === 'distance' ? 'decimal' : 'numeric'} aria-label={'Set ' + set.setNumber + ' ' + targetLabel.toLowerCase()}
                             value={set.targetReps} placeholder="—" onChange={e => updateSetField(exercise.id, set.id, 'targetReps', e.target.value)} /></label>
                           {weighted && <>
                             <label><span className="wb-mobile-label">Loading</span><select aria-label={'Set ' + set.setNumber + ' loading'} value={set.useMax ? 'yes' : 'no'} onChange={e => updateSetField(exercise.id, set.id, 'useMax', e.target.value === 'yes')}>
                               <option value="no">No max</option><option value="yes">% of max</option>
                             </select></label>
-                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">% max</span><input inputMode="decimal" aria-label={'Set ' + set.setNumber + ' percent of max'} disabled={!set.useMax}
+                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">% max</span><input {...fieldProps("wb-percent-" + set.id)} inputMode="decimal" aria-label={'Set ' + set.setNumber + ' percent of max'} disabled={!set.useMax}
                               value={set.percent} placeholder="—" onChange={e => updateSetField(exercise.id, set.id, 'percent', e.target.value)} /></label>
-                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">Max lift</span><select aria-label={'Set ' + set.setNumber + ' max lift'} value={set.maxLift}
+                            <label className={!set.useMax ? 'wb-disabled-field' : ''}><span className="wb-mobile-label">Max lift</span><select {...fieldProps("wb-max-" + set.id)} aria-label={'Set ' + set.setNumber + ' max lift'} value={set.maxLift}
                               disabled={!set.useMax} onChange={e => updateSetField(exercise.id, set.id, 'maxLift', e.target.value)}>
                               <option value="">Choose lift</option>
                               {MAIN_LIFTS.map(lift => <option key={lift} value={lift}>{lift}</option>)}
@@ -816,15 +873,18 @@ export default function AssignWorkoutPage() {
                           </>}
                           <button type="button" className="wb-square wb-remove wb-remove-set" aria-label={'Remove set ' + set.setNumber} title="Remove set"
                             onClick={() => removeSet(exercise.id, set.id)}>×</button>
+                          {issues.some(issue => ['wb-target-', 'wb-percent-', 'wb-max-'].some(prefix => issue.field === prefix + set.id)) &&
+                            <div className="wb-set-errors">{['wb-target-', 'wb-percent-', 'wb-max-'].map(prefix => <React.Fragment key={prefix}>{fieldError(prefix + set.id)}</React.Fragment>)}</div>}
                         </div>
                       ))}
+                      <div id={'wb-ex-sets-' + exercise.id} tabIndex={-1} className="wb-set-section-error">{fieldError('wb-ex-sets-' + exercise.id)}</div>
                       <div className="wb-exercise-actions">
-                        <button type="button" className="wb-text" disabled={exercise.mode === 'duration'} onClick={() => addSet(exercise.id)}>+ Add set</button>
-                        <details className="wb-instructions">
+                        <button type="button" className="wb-text" disabled={exercise.mode === 'duration' && exercise.sets.length > 0} onClick={() => addSet(exercise.id)}>+ Add set</button>
+                        <details className="wb-instructions" open={issues.some(issue => issue.field === "wb-video-" + exercise.id) || undefined}>
                           <summary>Coaching instructions &amp; video{exercise.description || exercise.videoUrl ? ' · saved' : ''}</summary>
                           <div className="wb-detail-fields">
                             <label>Coaching instructions<textarea rows={2} value={exercise.description} onChange={e => changeExerciseDetails(exercise.id, 'description', e.target.value)} /></label>
-                            <label>Demo video<input type="url" value={exercise.videoUrl} placeholder="https://…" onChange={e => changeExerciseDetails(exercise.id, 'videoUrl', e.target.value)} /></label>
+                            <label>Demo video<input {...fieldProps("wb-video-" + exercise.id)} type="url" value={exercise.videoUrl} placeholder="https://…" onChange={e => changeExerciseDetails(exercise.id, 'videoUrl', e.target.value)} />{fieldError("wb-video-" + exercise.id)}</label>
                             {safeExerciseVideoUrl(exercise.videoUrl) && <a href={safeExerciseVideoUrl(exercise.videoUrl)!} target="_blank" rel="noopener noreferrer">Preview video ↗</a>}
                           </div>
                         </details>
@@ -844,10 +904,12 @@ export default function AssignWorkoutPage() {
           <div className="wb-savebar">
             <span className="wb-save-summary"><strong>{exercises.length}</strong> {exercises.length === 1 ? 'exercise' : 'exercises'} <span>·</span> <strong>{totalSets}</strong> {totalSets === 1 ? 'set' : 'sets'}</span>
             <div className="wb-tools">
+              {issues.length > 0 && <button type="button" className="wb-issue-count" onClick={() => setFocusTarget('wb-validation-summary')}>{issues.length} {issues.length === 1 ? 'issue' : 'issues'} to fix ↑</button>}
               <button type="button" className="wb-text" onClick={testDraft} disabled={saving}>Test draft</button>
-              <button type="submit" className="wb-btn wb-gold" disabled={saving || loading}>{saving ? 'Saving…' : editingWorkoutId ? 'Save changes' : 'Save workout'}</button>
+              <button type="submit" className="wb-btn wb-gold" disabled={saving || loading || !draftReady}>{saving ? 'Saving…' : editingWorkoutId ? 'Save changes' : 'Save workout'}</button>
             </div>
           </div>
+          </fieldset>
         </form>
       ) : (
         <section className="wb-sheet wb-library">

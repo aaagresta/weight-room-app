@@ -160,3 +160,61 @@
 .es-smart-range strong{color:#164e96;text-align:right;font-variant-numeric:tabular-nums}
 .es-smart-targets{overflow-wrap:anywhere}
 .es-smart-targets:not(.needs-check){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* One lifecycle at a time: uncluttered setup, then a dedicated running console. */
+.es-simple-console{gap:12px;overflow:clip}
+.es-simple-console .es-coach-header h1{font-size:24px;letter-spacing:-.03em;margin-bottom:3px}
+.es-simple-console .es-panel{padding:15px}
+.es-simple-console .es-panel-heading h2{display:flex;align-items:center;gap:9px;font-size:17px}
+.es-simple-console .es-step{display:inline-grid;place-items:center;min-width:27px;height:27px;border-radius:6px;background:#184c99;color:white;font-size:13px;font-weight:850}
+.es-simple-console .es-session-workout-fields{grid-template-columns:minmax(125px,.65fr) minmax(125px,.65fr) minmax(190px,1.7fr)}
+.es-workout-preview{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.es-workout-preview span{background:#edf3fc;color:#194b98;border:1px solid #d5e3f5;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700}
+.es-selection-count{font-size:13px;font-weight:850;color:#194b98;background:#edf4ff;border:1px solid #d6e4f7;border-radius:5px;padding:5px 9px}
+.es-roster-tools{display:flex;align-items:end;justify-content:space-between;gap:9px;flex-wrap:wrap;margin:2px 0 11px}
+.es-roster-search{flex:1;max-width:320px;min-width:150px}
+.es-roster-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,165px),1fr));gap:7px;max-height:370px;overflow:auto;padding:2px 4px 2px 2px}
+.es-coach label.es-roster-card{display:flex;align-items:center;gap:10px;min-height:47px;padding:8px 10px;background:#f7f9fc;border:1px solid #d6e0ec;border-radius:7px;color:#172d4c;cursor:pointer;margin:0;min-width:0}
+.es-coach label.es-roster-card.selected{border-color:#d8aa2e;background:#fff7dc;box-shadow:inset 0 0 0 1px #e8bc46}
+.es-coach label.es-roster-card:hover{border-color:#6d8bb4}
+.es-coach .es-roster-card input{accent-color:#194b98;width:18px;height:18px;flex:none;margin:0}
+.es-coach .es-roster-card span{min-width:0;overflow-wrap:anywhere}
+.es-coach .es-roster-card strong{display:block;font-size:13px;font-weight:750}
+.es-coach .es-roster-card small{display:block;color:#5f7290;font-size:10px;margin-top:2px}
+.es-roster-note{margin:9px 0 4px}
+.es-coach .es-roster-refresh,.es-coach .es-clear-groups{border:0;background:transparent;text-decoration:underline;font-size:11px;color:#426387;padding:4px 0;min-height:26px}
+.es-group-generation{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.es-group-generation>label:first-child{width:120px}
+.es-group-generation>label:nth-child(2){min-width:180px;max-width:280px;flex:1}
+.es-group-generation>button{min-height:35px}
+.es-method-note{margin:8px 0 0}
+.es-selected-groups{display:flex;gap:10px;align-items:flex-start}
+.es-selected-groups>aside{width:min(230px,100%);flex:none}
+.es-selected-groups>.es-group-grid{flex:1;min-width:0}
+.es-clear-groups{margin-top:8px}
+.es-settings-panel details summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;color:#143556}
+.es-settings-panel summary strong{font-size:16px}
+.es-settings-panel summary strong:before{content:"▸";display:inline-block;margin-right:6px;color:#184c99}
+.es-settings-panel details[open] summary strong:before{content:"▾"}
+.es-settings-panel summary span{color:#526b88;font-size:12px}
+.es-settings-panel details[open] summary{margin-bottom:12px}
+.es-settings-panel details>label:not(.es-check){margin-bottom:8px}
+.es-settings-panel .es-timing{max-width:650px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:7px 20px}
+.es-settings-panel .es-announce-setting{max-width:385px}
+.es-session-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#102a50;color:white;border-radius:7px;padding:13px 15px;position:sticky;bottom:8px;z-index:2;box-shadow:0 3px 15px #142b4920}
+.es-session-footer strong,.es-session-footer span{display:block;overflow-wrap:anywhere}
+.es-session-footer span{color:#d4e1f3;font-size:12px;margin-top:4px}
+.es-coach .es-prepare{min-height:42px;font-size:14px;padding:9px 15px}
+.es-edit-banner,.es-finished-banner{border:1px solid #e2b845;background:#fff7da;color:#654b17;padding:12px;border-radius:7px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.es-edit-banner p{font-size:12px;margin:4px 0 0}
+.es-active-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.es-active-summary h2{font-size:24px;font-weight:850;line-height:1.15;margin:4px 0}
+.es-active-summary p{font-size:12px;color:#526b88;margin:5px 0 0}
+.es-active-label{font-size:10px;letter-spacing:.08em;font-weight:850;color:#194b98}
+.es-coach .es-complete{font-size:13px;min-height:38px}
+.es-active-grid{display:grid;grid-template-columns:minmax(180px,.85fr) minmax(280px,1.5fr);gap:12px}
+.es-run-controls .es-coach-timer{grid-template-columns:minmax(125px,155px) minmax(0,1fr)}
+.es-main-controls button{min-height:42px;font-size:14px}
+.es-finished-banner{justify-content:flex-start}
+@media(max-width:750px){.es-simple-console .es-panel{padding:12px}.es-active-grid{grid-template-columns:1fr}.es-simple-console .es-session-workout-fields{grid-template-columns:1fr 1fr}.es-session-workout-fields>label:last-child{grid-column:1/-1}.es-selected-groups{flex-direction:column}.es-selected-groups>aside,.es-selected-groups>.es-group-grid{width:100%}.es-roster-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,142px),1fr));max-height:330px}.es-session-footer{position:static}.es-coach .es-prepare{width:100%}}
+@media(max-width:400px){.es-simple-console .es-session-workout-fields{grid-template-columns:1fr}.es-group-generation>label:nth-child(2){min-width:100%}.es-roster-tools .es-actions{margin-top:3px}.es-roster-cards{grid-template-columns:1fr 1fr}.es-coach label.es-roster-card{padding:6px;gap:6px}.es-roster-card strong{font-size:12px}}

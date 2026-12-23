@@ -1,7 +1,7 @@
 import {AVAILABLE_PLATE_SIZES,exerciseEquipment,validPlateConfig,type PlateConfig} from '@/lib/plate-calculator'
 import {isWeight,type Block} from '@/lib/live-training'
 
-export function PlateSettings({config,setConfig,blocks,apply,canApply,changed,running}:{config:PlateConfig;setConfig:(value:PlateConfig)=>void;blocks:Block[];apply:()=>void;canApply:boolean;changed:boolean;running:boolean}){
+export function PlateSettings({config,setConfig,blocks,apply,canApply,changed,running,setup=false}:{config:PlateConfig;setConfig:(value:PlateConfig)=>void;blocks:Block[];apply:()=>void;canApply:boolean;changed:boolean;running:boolean;setup?:boolean}){
   const updateExercise=(index:number,enabled:boolean,barWeight?:number)=>setConfig({...config,exercises:{...config.exercises,[index]:{enabled,...(barWeight!==undefined?{barWeight}:{})}}})
   const valid=validPlateConfig(config)
   return <section className="es-panel es-plate-settings">
@@ -22,7 +22,7 @@ export function PlateSettings({config,setConfig,blocks,apply,canApply,changed,ru
         </div>
       }))}</div>}
       {!valid&&<p className="es-plate-invalid">Select at least one plate size and enter valid bar weights (1–200 lb, in 0.25 lb increments). </p>}
-      <div className="es-actions"><button type="button" className="es-primary" disabled={!canApply||!valid||!changed} onClick={apply}>Apply to paused session</button><span className="es-muted">{running?'Pause the room before applying changes.':'Save & prepare includes these settings. Applying to a paused room does not reset the timer.'}</span></div>
+      <div className="es-actions">{!setup&&<button type="button" className="es-primary" disabled={!canApply||!valid||!changed} onClick={apply}>Apply to paused session</button>}<span className="es-muted">{setup?'Equipment settings will be included when you prepare the session.':running?'Pause the room before applying changes.':'Applying to a paused room does not reset the timer.'}</span></div>
     </details>
   </section>
 }

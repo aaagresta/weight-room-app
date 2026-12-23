@@ -31,6 +31,8 @@ export type SessionData = {
   rosterTeam?: string
   workout: Workout
   groups: TrainingGroup[]
+  // Late arrivals occupy appended positions beginning at a safe round boundary.
+  lateArrivals?: Record<string, RoundPosition>
   defaults: Timing
   blockTiming: Record<string, Timing>
   autoBlocks: boolean
@@ -47,6 +49,7 @@ export type Step = {
   phase: Phase; announces?: TimerPhase; block: number; exercise: number; round: number; rounds: number
   rotation: number; rotations: number; stations: (Station | null)[]; durationMs: number
 }
+export type RoundPosition = Pick<Step,'block'|'exercise'|'round'>
 export type Projection = { index: number; remainingMs: number; totalMs: number; running: boolean; step: Step }
 export const DEFAULT_TIMING: Timing = { work: 30, rotate: 15, rest: 60, exercise: 90, block: 90 }
 export const PHASE_LABEL: Record<Phase,string> = {work:'WORK',rotate:'ROTATE',rest:'REST',exercise:'TRANSITION',block:'TRANSITION',hold:'WAITING FOR COACH',done:'COMPLETE',announce:'GET READY'}
@@ -75,15 +78,16 @@ export function prescription(station: Station) {
 
 export function buildTimeline(session: Omit<SessionData,'clock'> | SessionData): Step[] {
   const blocks = blocksOf(session.workout)
-  const maxGroup = Math.max(1, ...session.groups.map(g => g.players.length))
   const steps: Step[] = []
   blocks.forEach((block, bi) => {
     const config = session.blockTiming[block.id] || session.defaults
     const batches = block.superset ? [block.exercises] : block.exercises.map(ex => [ex])
     batches.forEach((exercises, ei) => {
       const rounds = Math.max(...exercises.map(ex => ex.sets.length))
-      const rotations = Math.max(maxGroup, exercises.length)
       for (let round = 0; round < rounds; round++) {
+        const position={block:bi,exercise:ei,round}
+        const maxGroup=Math.max(1,...session.groups.map(g=>g.players.filter(p=>athleteJoinedForStep(session,p.id,position)).length))
+        const rotations=Math.max(maxGroup,exercises.length)
         const stations: (Station|null)[] = Array.from({length:rotations}, (_,i) => {
           const exercise = exercises[i]
           const set = exercise?.sets[round]
@@ -193,6 +197,54 @@ export function stationFor(step:Step, block:Block, athletePosition:number, upcom
   const rotation=(step.rotation+(upcoming&&effectivePhase(step)==='rotate'?1:0))%step.rotations
   const slot=block.superset?(athletePosition+rotation)%step.rotations:(athletePosition-rotation+step.rotations)%step.rotations
   return step.stations[slot]||null
+}
+function compareRounds(a:RoundPosition,b:RoundPosition):number {
+  return a.block-b.block||a.exercise-b.exercise||a.round-b.round
+}
+function roundPosition(step:RoundPosition):RoundPosition {
+  return {block:step.block,exercise:step.exercise,round:step.round}
+}
+export function athleteJoinedForStep(session:Pick<SessionData,'lateArrivals'>,athleteId:string,step:RoundPosition):boolean {
+  const join=session.lateArrivals?.[athleteId]
+  return !join||compareRounds(step,join)>=0
+}
+export type LateArrivalPlan = {position:RoundPosition;immediate:boolean}
+// Appending a player never changes existing group positions. If the width of
+// a superset would change after rotation 1 has begun, defer the new position
+// to the next full round; otherwise earlier assignments could be repeated.
+export function planLateArrival(session:SessionData,state:Projection,groupId:string):LateArrivalPlan|null {
+  const group=session.groups.find(g=>g.id===groupId)
+  const step=state.step,phase=effectivePhase(step)
+  if(!group||session.completedAt||phase==='done')return null
+  const block=blocksOf(session.workout)[step.block]
+  const working=phase==='work'||phase==='rotate'
+  const roundStart=phase==='work'&&step.rotation===0&&(step.phase==='announce'||(!state.running&&state.remainingMs===state.totalMs))
+  const hasSpace=group.players.length<step.rotations
+  const allJoined=group.players.every(p=>athleteJoinedForStep(session,p.id,step))
+  let position:RoundPosition|undefined
+  if(working&&allJoined&&(hasSpace||roundStart||!block.superset))position=roundPosition(step)
+  else {
+    const next=buildTimeline(session).slice(state.index+1).find(s=>s.phase==='work'&&compareRounds(s,step)>0)
+    if(next)position=roundPosition(next)
+  }
+  if(!position)return null
+  // A coach can rewind or jump blocks. Never insert a new arrival ahead of a
+  // previously appended, still-pending player in this group.
+  for(const player of group.players){
+    const join=session.lateArrivals?.[player.id]
+    if(join&&compareRounds(join,position)>0)position=roundPosition(join)
+  }
+  return {position,immediate:compareRounds(position,step)===0}
+}
+export function addLateAthlete(session:SessionData,state:Projection,groupId:string,athlete:Athlete,maxes:SessionData['maxes']):SessionData {
+  if(state.running||session.completedAt)throw new Error('Pause the live session before adding an athlete.')
+  if(session.groups.some(g=>g.players.some(p=>p.id===athlete.id)))throw new Error('This athlete is already in a group.')
+  const plan=planLateArrival(session,state,groupId)
+  if(!plan)throw new Error('No safe rotation remains for this group. Choose another group with an open position, or wait for the next session.')
+  const next:SessionData={...session,groups:session.groups.map(g=>g.id===groupId?{...g,players:[...g.players,athlete]}:g),lateArrivals:{...session.lateArrivals,[athlete.id]:plan.position},maxes:{...session.maxes,[athlete.id]:maxes[athlete.id]||{}},clock:clockAt(state,0,false)}
+  const steps=buildTimeline(next),index=remapPhase(state.step,steps),step=steps[index]
+  if(!step||step.phase!==state.step.phase||effectivePhase(step)!==effectivePhase(state.step)||compareRounds(step,state.step)!==0||step.rotation!==state.step.rotation)throw new Error('Could not preserve the current rotation. No changes were saved.')
+  return {...next,clock:{...next.clock,index}}
 }
 export function loadKey(athleteId:string,s:Station){return athleteId+'|'+s.exercise.index+'|'+s.set.setNumber}
 export function normalizedLift(name:string){return name.trim().toLowerCase()}

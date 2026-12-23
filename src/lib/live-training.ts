@@ -25,6 +25,10 @@ export function announcementSeconds(n: number) { return Math.min(15, Math.max(0,
 export type Block = { id: string; name: string; superset: boolean; exercises: (Exercise & { index: number })[] }
 export type SessionData = {
   version: 1
+  // New sessions get a stable identity; legacy rooms remain active until a coach completes them.
+  sessionId?: string
+  completedAt?: string
+  rosterTeam?: string
   workout: Workout
   groups: TrainingGroup[]
   defaults: Timing
@@ -136,7 +140,7 @@ export function remapPhase(old:Step,steps:Step[]):number {
 // legacy clock: that could rewind the room to an earlier set. Explicit zero is
 // a real coach preference and must remain off.
 export function upgradeAnnouncementSession(session:SessionData):SessionData {
-  if(session.announcementSeconds!=null||session.clock.startedAt!==null)return session
+  if(session.completedAt||session.announcementSeconds!=null||session.clock.startedAt!==null)return session
   const legacy=buildTimeline(session)
   if(!legacy.length)return session
   const oldIndex=Math.min(legacy.length-1,Math.max(0,session.clock.index))
@@ -207,3 +211,41 @@ export function clockText(ms:number){const n=Math.max(0,Math.ceil(ms/1000));retu
 export function firstStep(timeline:Step[],block:number){return timeline.findIndex(s=>s.block===block&&s.phase==='work')}
 
 
+
+// Closing a room is a revisioned state transition, not a destructive delete.
+// Preserve the last room snapshot and stop its clock. Both coach and TV treat
+// a closed room as idle, and the next preparation replaces that snapshot.
+export function activeTrainingSession(payload:SessionData|null|undefined):SessionData|undefined {
+  return payload && !payload.completedAt ? payload : undefined
+}
+export function trainingRoomLifecycleKey(payload:SessionData|null|undefined):string {
+  if(!payload)return 'empty'
+  const identity=payload.sessionId||'legacy:'+payload.workout.id
+  return payload.completedAt?'completed:'+identity+':'+payload.completedAt:'active:'+identity
+}
+export function completeTrainingSession(payload:SessionData,now:number):SessionData {
+  if(payload.completedAt)return payload
+  const state=project(buildTimeline(payload),payload.clock,now)
+  return {...payload,completedAt:new Date(now).toISOString(),clock:state?clockAt(state,now,false):{...payload.clock,startedAt:null}}
+}
+// Changing the list of present athletes removes deselected players from the
+// draft; no athlete outside the explicitly selected roster can enter a room.
+export function retainSelectedGroups(groups:TrainingGroup[],selectedIds:readonly string[]):TrainingGroup[]{
+  const selected=new Set(selectedIds)
+  return groups.map(group=>({...group,players:group.players.filter(player=>selected.has(player.id))}))
+}
+export function groupAssignmentsMatch(groups:TrainingGroup[],selectedIds:readonly string[]):boolean {
+  const selected=new Set(selectedIds)
+  const assigned=groups.flatMap(group=>group.players.map(player=>player.id))
+  return selected.size>0 && assigned.length===selected.size && new Set(assigned).size===assigned.length && assigned.every(id=>selected.has(id))
+}
+
+export function freshTrainingGroups(previous:SessionData|undefined,newId:()=>string){
+  const count=Math.min(12,Math.max(1,previous?.groups.length||4))
+  return {count,groups:resizeTrainingGroups([],count,newId),participantIds:[] as string[]}
+}
+export function roomRosterTeam(payload:SessionData|undefined):string {
+  if(!payload)return 'All'
+  if(payload.rosterTeam)return payload.rosterTeam
+  return payload.groups.some(group=>group.players.some(player=>player.team_level!==payload.workout.team_level))?'All':payload.workout.team_level
+}

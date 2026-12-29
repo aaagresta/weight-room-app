@@ -262,6 +262,36 @@ export function targetLoad(session:Pick<SessionData,'maxes'|'loads'>, athlete:At
 export function clockText(ms:number){const n=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
 export function firstStep(timeline:Step[],block:number){return timeline.findIndex(s=>s.block===block&&s.phase==='work')}
 
+// The phone remote and the full console issue identical clock commands.
+// Project first, then save against the revision that was read by that coach.
+export type RoomControl = 'start'|'pause'|'stop'|'plus'|'minus'|'previous'|'next'|'block'|'advanceBlock'
+export function roomControlClock(steps:Step[],state:Projection,now:number,action:RoomControl,blockIndex?:number):Clock|null {
+  if(!steps.length||!steps[state.index])return null
+  if(action==='start')return !state.running&&state.step.durationMs?clockAt(state,now,true):null
+  if(action==='pause')return state.running?clockAt(state,now,false):null
+  if(action==='stop')return state.step.durationMs?initialClock(steps,state.index):null
+  if(action==='plus'||action==='minus'){
+    if(!state.step.durationMs)return null
+    const remainingMs=Math.max(1000,state.remainingMs+(action==='plus'?5000:-5000))
+    return {index:state.index,remainingMs,totalMs:Math.max(state.totalMs,remainingMs),startedAt:state.running?now:null}
+  }
+  let next=state.index
+  if(action==='previous')next=Math.max(0,state.index-1)
+  else if(action==='next')next=Math.min(steps.length-1,state.index+1)
+  else if(action==='block')next=firstStep(steps,blockIndex??0)
+  else if(action==='advanceBlock'){
+    if(state.step.phase==='done')return null
+    const following=firstStep(steps,state.step.block+1)
+    next=following>=0?following:steps.length-1
+  }
+  if(next<0||!steps[next]||(next===state.index&&action!=='block'))return null
+  const clock=initialClock(steps,next)
+  // Only Next retains the running state. A block jump or rewind pauses.
+  if(action==='next'&&state.running&&steps[next].durationMs)clock.startedAt=now
+  return clock
+}
+
+
 
 
 // Closing a room is a revisioned state transition, not a destructive delete.

@@ -3,7 +3,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react'
 import Link from 'next/link'
 import {supabase} from '@/lib/supabase'
 import {useLiveTraining} from '@/lib/live-training-sync'
-import {blocksOf,buildTimeline,initialClock,project,clockAt,firstStep,stationFor,targetLoad,loadKey,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,resizeTrainingGroups,activeTrainingSession,trainingRoomLifecycleKey,completeTrainingSession,retainSelectedGroups,groupAssignmentsMatch,freshTrainingGroups,roomRosterTeam,planLateArrival,addLateAthlete,athleteJoinedForStep,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type Clock} from '@/lib/live-training'
+import {blocksOf,buildTimeline,initialClock,project,roomControlClock,stationFor,targetLoad,loadKey,seconds,PHASE_LABEL,DEFAULT_TIMING,DEFAULT_ANNOUNCEMENT_SECONDS,announcementSeconds,announcementLabel,effectivePhase,remapPhase,isWeight,populatedGroups,resizeTrainingGroups,activeTrainingSession,trainingRoomLifecycleKey,completeTrainingSession,retainSelectedGroups,groupAssignmentsMatch,freshTrainingGroups,roomRosterTeam,planLateArrival,addLateAthlete,athleteJoinedForStep,type Workout,type Athlete,type TrainingGroup,type Timing,type SessionData,type RoomControl} from '@/lib/live-training'
 import {CircularTimer} from './components/room-display'
 import {defaultPlateConfig,plateBreakdown,validPlateConfig,type PlateConfig} from '@/lib/plate-calculator'
 import {PlateBreakdown} from './components/plate-breakdown'
@@ -231,29 +231,10 @@ export default function LiveTrainingConsole(){
    setMessage('Room prepared. Open TV View and press Start when ready.')
   }catch(e){setMessage('Error: '+(e instanceof Error?e.message:String(e)))}finally{lock.current=false;setBusy(false)}
  }
- async function action(action:string,blockIndex?:number){
+ async function action(action:RoomControl,blockIndex?:number){
   if(!session||!state||disabled)return
-  const now=sync.now
-  let clock:Clock=clockAt(state,now)
-  let next=state.index
-  if(action==='start'){if(!state.step.durationMs)return;clock=clockAt(state,now,true)}
-  else if(action==='pause')clock=clockAt(state,now,false)
-  else if(action==='stop')clock=initialClock(steps,state.index)
-  else if(action==='plus'||action==='minus'){
-   if(!state.step.durationMs)return
-   const remainingMs=Math.max(1000,state.remainingMs+(action==='plus'?5000:-5000))
-   clock={index:state.index,remainingMs,totalMs:Math.max(state.totalMs,remainingMs),startedAt:state.running?now:null}
-  }else{
-   if(action==='previous')next=Math.max(0,state.index-1)
-   else if(action==='next')next=Math.min(steps.length-1,state.index+1)
-   else if(action==='block')next=firstStep(steps,blockIndex??0)
-   else if(action==='advanceBlock')next=state.step.block+1<blocks.length?firstStep(steps,state.step.block+1):steps.length-1
-   if(next<0)return
-   clock=initialClock(steps,next)
-   // Coach-selected block and previous always pause, so the room is not moved by surprise.
-   if(action==='next'&&state.running&&steps[next].durationMs)clock.startedAt=now
-  }
-  await commit({...session,clock})
+  const clock=roomControlClock(steps,state,sync.now,action,blockIndex)
+  if(clock)await commit({...session,clock})
  }
  async function addLatePlayer(){
   if(!session||!state||disabled||lock.current||state.running)return
@@ -307,7 +288,7 @@ export default function LiveTrainingConsole(){
  const equipment=<PlateSettings config={plateConfig} setConfig={setPlateConfig} blocks={draftBlocks} apply={()=>void applyPlates()} canApply={!showSetup&&!disabled&&plateSettingsMatch&&!!state&&!state.running} changed={platesChanged} running={!!state?.running} setup={showSetup}/>
  const liveGroups=session&&state&&<section className="es-panel es-live-loads"><div className="es-panel-heading"><h2>Live station assignments</h2><span className="es-muted">{state.running?'Pause to edit target loads':'Weight overrides apply to this athlete and prescribed set'}</span></div><div className="es-group-grid">{session.groups.map(g=><section className="es-coach-group" key={g.id}><h3>{g.name}</h3>{g.players.map((p,i)=>{const joined=athleteJoinedForStep(session,p.id,state.step);const station=joined&&(effectivePhase(state.step)==='work'||effectivePhase(state.step)==='rotate')?stationFor(state.step,blocks[state.step.block],i,true):null;const load=station?targetLoad(session,p,station):null;const editable=station&&isWeight(station.exercise);const plates=station?plateBreakdown(session.plateConfig,station.exercise,load?.weight):null;return <div key={p.id} className="es-live-player"><div><strong>{p.first_name} {p.last_name}</strong><small>{!joined?'Waiting to join':station?.exercise.name||PHASE_LABEL[state.step.phase]}{load?.weight!=null?' · '+load.weight+' lb':load?.weight===null&&editable?' · '+load.text:''}</small></div>{editable&&station?<form key={loadKey(p.id,station)+'-'+(session.loads[loadKey(p.id,station)]??'auto')} onSubmit={e=>{e.preventDefault();void loadOverride(p.id,station,String(new FormData(e.currentTarget).get('load')||''))}}><input name="load" type="number" min={0} step="any" placeholder={load?.weight!=null?String(load.weight):'lb'} defaultValue={session.loads[loadKey(p.id,station)]??''} aria-label={'Target weight for '+p.first_name} disabled={disabled||state.running}/><button disabled={disabled||state.running}>Set</button></form>:<span>{load?.text||'—'}</span>}<PlateBreakdown result={plates}/></div>})}</section>)}</div></section>
  return <main className="es-coach es-simple-console">
-  <header className="es-coach-header"><div><h1 className="es-console-title">Live session</h1><span className={'es-connection '+(sync.stale?'delayed':'')}>{sessionStatus}{sync.scope==='preview'?' · Preview':''}</span></div><div className="es-actions"><Link href="/admin/session/tv" className="es-gold" target="_blank" rel="noopener noreferrer">Open TV View ↗</Link></div></header>
+  <header className="es-coach-header"><div><h1 className="es-console-title">Live session</h1><span className={'es-connection '+(sync.stale?'delayed':'')}>{sessionStatus}{sync.scope==='preview'?' · Preview':''}</span></div><div className="es-actions"><Link href="/admin/session/remote" className="es-gold">Coach Remote</Link><Link href="/admin/session/tv" className="es-gold" target="_blank" rel="noopener noreferrer">Open TV View ↗</Link></div></header>
   {(sync.error||message)&&<div className={'es-notice '+(sync.error||message.startsWith('Error')?'error':'')} role="status">{sync.error?'Sync error — '+sync.error:message} {sync.error&&<button onClick={()=>void sync.refresh()}>Retry</button>}</div>}
   {sync.loading||hydrated.current!==roomKey?<section className="es-panel"><p>{sync.error?'Unable to connect to the room. Retry above.':'Connecting to the shared session…'}</p></section>:showSetup?<>
    {editingSetup&&session&&<div className="es-edit-banner"><div><strong>Editing the paused room</strong><p>Preparing these groups will restart the workout from the beginning.</p></div><button onClick={cancelSetup} disabled={disabled||groupBusy}>Back to session</button></div>}

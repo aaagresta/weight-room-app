@@ -1,0 +1,72 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {buildTimeline,initialClock,project,roomControlClock,completeTrainingSession,activeTrainingSession,DEFAULT_TIMING,effectivePhase} from '../src/lib/live-training.ts'
+const athlete=id=>({id,first_name:'Player',last_name:id,team_level:'Varsity'})
+const create=(autoBlocks=false)=>{
+ const base={version:1,sessionId:'shared',workout:{id:'w',title:'Workout',team_level:'Varsity',workout_date:'2026-12-28',workout_data:{exercises:['Bench Press','Squat'].map((name,i)=>({name,block:{id:String(i),name:'Block '+(i+1),superset:false},sets:[{setNumber:1,targetReps:5,useMax:true,percent:70,maxLift:name}]}))}},groups:[{id:'g',name:'Group 1',players:[athlete('1'),athlete('2')]}],defaults:DEFAULT_TIMING,blockTiming:{},autoBlocks,announcementSeconds:3,maxes:{'1':{'bench press':200}},loads:{'1|0|1':140},lateArrivals:{}}
+ const steps=buildTimeline(base)
+ return {session:{...base,clock:initialClock(steps)},steps}
+}
+test('phone start, pause, resume preserves exact projected time for all viewers',()=>{
+ const {session,steps}=create()
+ const start=roomControlClock(steps,project(steps,session.clock,1000),1000,'start')
+ assert.equal(start.startedAt,1000)
+ const running=project(steps,start,11000)
+ const paused=roomControlClock(steps,running,11000,'pause')
+ assert.equal(paused.remainingMs,20000)
+ assert.equal(paused.startedAt,null)
+ const resume=roomControlClock(steps,project(steps,paused,25000),25000,'start')
+ assert.equal(project(steps,resume,30000).remainingMs,15000)
+})
+test('next advances a running phase (including announcements) but a paused next stays paused',()=>{
+ const {session,steps}=create()
+ const start=roomControlClock(steps,project(steps,session.clock,0),1000,'start')
+ const state=project(steps,start,2000)
+ const next=roomControlClock(steps,state,2000,'next')
+ assert.equal(next.index,1)
+ assert.equal(next.startedAt,2000)
+ assert.equal(steps[next.index].phase,'announce')
+ const skip=roomControlClock(steps,project(steps,next,2200),2200,'next')
+ assert.equal(skip.index,2)
+ assert.equal(effectivePhase(steps[skip.index]),'rotate')
+ assert.equal(skip.startedAt,2200)
+ const previous=roomControlClock(steps,project(steps,skip,2300),2300,'previous')
+ assert.equal(previous.index,1);assert.equal(previous.startedAt,null)
+ assert.equal(roomControlClock(steps,project(steps,previous,2400),2400,'next').startedAt,null)
+})
+test('add or remove five seconds maintains running state and a one-second minimum',()=>{
+ const {session,steps}=create()
+ const state=project(steps,{...session.clock,startedAt:1000},29000)
+ const plus=roomControlClock(steps,state,29000,'plus')
+ assert.equal(plus.remainingMs,7000);assert.equal(plus.startedAt,29000)
+ const minus=roomControlClock(steps,state,29000,'minus')
+ assert.equal(minus.remainingMs,1000);assert.equal(minus.startedAt,29000)
+ const pause=roomControlClock(steps,state,29000,'pause')
+ assert.equal(roomControlClock(steps,project(steps,pause,30000),30000,'plus').startedAt,null)
+})
+test('hold, block jump and final advancement are safe paused transitions',()=>{
+ const {session,steps}=create()
+ const hold=steps.findIndex(s=>s.phase==='hold')
+ const state=project(steps,initialClock(steps,hold),0)
+ assert.equal(roomControlClock(steps,state,0,'start'),null)
+ const advanced=roomControlClock(steps,state,0,'advanceBlock')
+ assert.equal(steps[advanced.index].block,1);assert.equal(steps[advanced.index].phase,'work');assert.equal(advanced.startedAt,null)
+ const final=roomControlClock(steps,project(steps,advanced,0),0,'advanceBlock')
+ assert.equal(steps[final.index].phase,'done')
+ assert.equal(roomControlClock(steps,project(steps,final,0),0,'advanceBlock'),null)
+ assert.equal(roomControlClock(steps,state,0,'block',99),null)
+ assert.equal(roomControlClock(steps,state,0,'block',0).index,0)
+})
+test('reset phase pauses without changing groups, maxes, overrides or session ID',()=>{
+ const {session,steps}=create()
+ const state=project(steps,{...session.clock,startedAt:1000},5000)
+ const clock=roomControlClock(steps,state,5000,'stop')
+ assert.equal(clock.remainingMs,steps[0].durationMs)
+ assert.equal(clock.startedAt,null)
+ const next={...session,clock}
+ assert.deepEqual({...next,clock:session.clock},session)
+ const completed=completeTrainingSession(next,5000)
+ assert.equal(activeTrainingSession(completed),undefined)
+ assert.deepEqual(completed.groups,session.groups)
+ assert.deepEqual(completed.loads,session.loads)
+})

@@ -19,7 +19,10 @@ export function useLiveTraining() {
   const [lastSync,setLastSync]=useState(0)
   const [now,setNow]=useState(0)
   const [saving,setSaving]=useState(false)
+  const lastGoodRead=useRef(0),healthy=useRef(false)
   const offset=useRef(0), rowRef=useRef<SessionRow|null>(null), busy=useRef(false), reading=useRef(false), mounted=useRef(true)
+  const serverNow=useCallback(()=>Date.now()+offset.current,[])
+  const isFresh=useCallback(()=>healthy.current&&Date.now()-lastGoodRead.current<=6000,[])
   useEffect(()=>{mounted.current=true;setScope(sessionScope());return ()=>{mounted.current=false}},[])
   const accept=useCallback((value:SessionRow|null)=>{
     if(!mounted.current)return
@@ -40,18 +43,23 @@ export function useLiveTraining() {
       if(!Number.isFinite(server)||end-started>5000)throw new Error('Clock synchronization is delayed.')
       offset.current=server-(started+end)/2
       if(!mounted.current)return
+      healthy.current=true;lastGoodRead.current=end
       setNow(end+offset.current);setLastSync(end);setError('')
       accept(data.session as SessionRow|null)
-    }catch(e){if(mounted.current)setError(e instanceof Error?e.message:String((e as {message?:string})?.message||e))}
+    }catch(e){healthy.current=false;if(mounted.current)setError(e instanceof Error?e.message:String((e as {message?:string})?.message||e))}
     finally{reading.current=false;if(mounted.current)setLoading(false)}
   },[scope,accept])
   useEffect(()=>{
     if(!scope)return
     void refresh()
     const poll=window.setInterval(()=>void refresh(),1500)
-    const ticker=window.setInterval(()=>setNow(Date.now()+offset.current),150)
-    return()=>{clearInterval(poll);clearInterval(ticker)}
-  },[scope,refresh])
+    const ticker=window.setInterval(()=>setNow(serverNow()),150)
+    // Phones suspend timers while locked or in the background. Reproject and
+    // request the latest revision immediately when the coach returns.
+    function wake(){if(document.visibilityState==='visible'){setNow(serverNow());void refresh()}}
+    document.addEventListener('visibilitychange',wake);window.addEventListener('focus',wake)
+    return()=>{clearInterval(poll);clearInterval(ticker);document.removeEventListener('visibilitychange',wake);window.removeEventListener('focus',wake)}
+  },[scope,refresh,serverNow])
   const save=useCallback(async(payload:SessionData, expectedRevision:number|null)=>{
     if(!scope||busy.current)throw new Error('Another session update is in progress.')
     if((rowRef.current?.revision??null)!==expectedRevision)throw new Error('Session was changed by another coach. Review the latest state and try again.')
@@ -68,5 +76,5 @@ export function useLiveTraining() {
     }catch(e){void refresh();throw e}
     finally{busy.current=false;if(mounted.current)setSaving(false)}
   },[scope,accept,refresh])
-  return {scope,row,loading,error,saving,now,refresh,save,stale:!lastSync||!!error||Date.now()-lastSync>6000}
+  return {scope,row,loading,error,saving,now,serverNow,isFresh,refresh,save,stale:!lastSync||!!error||Date.now()-lastSync>6000}
 }
